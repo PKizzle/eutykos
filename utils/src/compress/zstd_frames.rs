@@ -1458,6 +1458,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "calls the C zstd library")]
     fn moving_on_to_the_next_context_is_not_a_restart() {
         let (a, b) = (pattern(64 * 1024, 1), pattern(64 * 1024, 2));
         let (fa, fb) = (frame(&a), frame(&b));
