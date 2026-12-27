@@ -265,22 +265,28 @@ pub(crate) fn open_beneath(dirfd: RawFd, name: &OsStr, resolve: u64) -> io::Resu
     let mut how: libc::open_how = unsafe { std::mem::zeroed() };
     how.flags = (libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) as u64;
     how.resolve = resolve;
-    // SAFETY: `name` is NUL-terminated and `how` outlives the call, whose
-    // size argument matches the struct passed.
-    let fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            dirfd,
-            name.as_ptr(),
-            &how as *const libc::open_how,
-            std::mem::size_of::<libc::open_how>(),
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
+    loop {
+        // SAFETY: `name` is NUL-terminated and `how` outlives the call, whose
+        // size argument matches the struct passed.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_openat2,
+                dirfd,
+                name.as_ptr(),
+                &how as *const libc::open_how,
+                std::mem::size_of::<libc::open_how>(),
+            )
+        };
+        if fd >= 0 {
+            // SAFETY: the kernel just returned this descriptor, and nothing else owns it.
+            return Ok(unsafe { File::from_raw_fd(fd as RawFd) });
+        }
+        let err = io::Error::last_os_error();
+        // A rename or mount anywhere on the host raced with a `..`; the lookup itself is fine.
+        if err.raw_os_error() != Some(libc::EAGAIN) {
+            return Err(err);
+        }
     }
-    // SAFETY: the kernel just returned this descriptor, and nothing else owns it.
-    Ok(unsafe { File::from_raw_fd(fd as RawFd) })
 }
 
 /// `/proc/self/fd/<n>`: reaches exactly the inode `file` refers to.
@@ -455,6 +461,34 @@ mod tests {
 
         let (_, entries) = archive(root.path(), "/vol/up/passwd");
         assert_eq!(find(&entries, "vol/up/passwd").data, b"inside");
+    }
+
+    /// The kernel answers `..` with `EAGAIN` when anything was renamed during the lookup.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri does not support O_PATH")]
+    fn renames_elsewhere_do_not_fail_an_open() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = fake_root();
+        symlink("../../../../../etc", root.path().join("vol/up")).unwrap();
+        let dir = File::open(root.path()).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (a, b) = (elsewhere.path().join("a"), elsewhere.path().join("b"));
+        fs::write(&a, b"").unwrap();
+        let done = AtomicBool::new(false);
+        let result = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    fs::rename(&a, &b).unwrap();
+                    fs::rename(&b, &a).unwrap();
+                }
+            });
+            let result = (0..20_000).try_for_each(|_| {
+                open_beneath(dir.as_raw_fd(), OsStr::new("vol/up/passwd"), IN_ROOT).map(drop)
+            });
+            done.store(true, Ordering::Relaxed);
+            result
+        });
+        result.unwrap();
     }
 
     #[test]
