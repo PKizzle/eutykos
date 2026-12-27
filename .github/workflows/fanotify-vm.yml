@@ -103,6 +103,14 @@ jobs:
       KERNEL_MODULES_DEB: ${{ matrix.modules_deb }}
       KERNEL_SHA256: ${{ matrix.sha256 }}
       EROFS_FOLIO: ${{ matrix.erofs_folio }}
+      # Every VM step has two limits: hang-timeout.sh in the guest dumps the stuck tasks, and
+      # vm-run.sh on the host covers a guest that cannot. From the durations of about 700 jobs: the
+      # self-test and ASan steps take up to 10s, plus 60s in the few runs that stalled and went on,
+      # hence 120s and, with the 60s a dump may take, 200s on the host. The suites (300s each, see
+      # run-all.sh) take up to 401s together, so 900s fits one hang. The containerd test takes up to
+      # 67s and its longest own limit is 300s: 480s and 600s. The job limit fits one hang per step
+      # even after the slowest build seen (22 min).
+      HANG_TIMEOUT: ${{ github.workspace }}/misc/fanotify/hang-timeout.sh
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -153,6 +161,9 @@ jobs:
         CONFIG=$(ls root/boot/config-*)
         grep -E '^CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y|^CONFIG_EROFS_FS=' "$CONFIG"
         grep -q '^CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y' "$CONFIG"
+        # The PSI trigger test below needs PSI built in and on by default.
+        grep -q '^CONFIG_PSI=y' "$CONFIG"
+        ! grep -q '^CONFIG_PSI_DEFAULT_DISABLED=y' "$CONFIG"
         echo "VMLINUZ=$(ls "$K"/root/boot/vmlinuz-*)" >> "$GITHUB_ENV"
     - name: EROFS partial-folio self-test in the VM
       run: |
@@ -160,14 +171,42 @@ jobs:
         bash misc/erofs-folio/demo-image.sh "$D/demo.erofs" 512 4096
         # The VMs get no --rwdir: vng serves it over 9p, which can stall an image or log on it for
         # minutes. The guest keeps those in /var/tmp, a tmpfs, and reports on stdout.
-        vng --run "$VMLINUZ" --user root --cpus 2 --memory 1G --exec "
-          set -e
-          modprobe erofs
-          truncate -s 64M /var/tmp/ext4.img; mkfs.ext4 -q -F /var/tmp/ext4.img
-          mkdir -p /var/tmp/folio && mount -o loop /var/tmp/ext4.img /var/tmp/folio
-          '$GITHUB_WORKSPACE/target/release/examples/erofs_folio_probe' /var/tmp/folio '$D/demo.erofs' || true
-        " | tee "$D/probe.log"
+        cat > "$D/guest.sh" <<EOF
+        set -e
+        echo "guest up, kernel \$(uname -r)"
+        modprobe erofs
+        truncate -s 64M /var/tmp/ext4.img; mkfs.ext4 -q -F /var/tmp/ext4.img
+        mkdir -p /var/tmp/folio && mount -o loop /var/tmp/ext4.img /var/tmp/folio
+        '$GITHUB_WORKSPACE/target/release/examples/erofs_folio_probe' /var/tmp/folio '$D/demo.erofs' || true
+        EOF
+        misc/fanotify/vm-run.sh 200 --cpus 2 --memory 1G --exec "bash $HANG_TIMEOUT 120 bash $D/guest.sh" \
+          | tee "$D/probe.log"
         bash misc/erofs-folio/expect.sh "$D/probe.log" "$EROFS_FOLIO" image
+    # The memory pressure watch's real-kernel test, ignored elsewhere (it needs root, PSI and a
+    # cgroup v2 it may write a trigger into). memory.high far below what the child allocates makes
+    # the kernel throttle it, which PSI counts as a memory stall; memory.max keeps the guest alive.
+    - name: PSI trigger test in the VM
+      if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+      run: |
+        D="$RUNNER_TEMP/psi"; mkdir -p "$D"
+        cat > "$D/guest.sh" <<EOF
+        set -e
+        test -r /proc/pressure/memory || { echo 'PSI is off in the guest'; exit 1; }
+        grep -q ' /sys/fs/cgroup cgroup2 ' /proc/mounts || mount -t cgroup2 none /sys/fs/cgroup
+        echo +memory > /sys/fs/cgroup/cgroup.subtree_control
+        mkdir /sys/fs/cgroup/psi-test
+        echo 16M > /sys/fs/cgroup/psi-test/memory.high
+        echo 256M > /sys/fs/cgroup/psi-test/memory.max
+        test -e /sys/fs/cgroup/psi-test/memory.pressure
+        NYDUS_TEST_PRESSURE_CGROUP=/sys/fs/cgroup/psi-test '$SNAPSHOTTER_TEST_BIN' --ignored --exact \\
+          memory_pressure::tests::a_psi_trigger_fires_under_memory_pressure > '$D/test.log' 2>&1 \\
+          && echo 'exit status 0' >> '$D/test.log' || echo "exit status \$?" >> '$D/test.log'
+        EOF
+        vng --run "$VMLINUZ" --user root --cpus 2 --memory 1G --rwdir "$RUNNER_TEMP" --exec "bash $D/guest.sh"
+        cat "$D/test.log"
+        # Exactly one test ran and passed: a filter that matches nothing also exits 0.
+        grep -qE '^test result: ok\. 1 passed; 0 failed' "$D/test.log" || { echo "::error::the PSI trigger test failed or did not run"; exit 1; }
+        grep -qx 'exit status 0' "$D/test.log"
     - name: Run misc/fanotify in the VM
       if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
       run: |
@@ -196,7 +235,7 @@ jobs:
         bash misc/fanotify/run-all.sh
         EOF
         cat "$RUNNER_TEMP/guest.sh"
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $RUNNER_TEMP/guest.sh"
+        misc/fanotify/vm-run.sh 900 --cpus 4 --memory 6G --exec "bash $RUNNER_TEMP/guest.sh"
     # The production path through containerd: Prepare -> in-process fanotify daemon -> container
     # reads, and the auto-accel lifecycle (misc/fanotify/containerd-e2e.sh), on the 7.3.y LTS
     # kernel. The guest has neither docker nor network, so docker stages the registry storage and
@@ -241,7 +280,7 @@ jobs:
         cp -R '$E/registry' /var/tmp/registry
         BIN_DIR='$E/bin' REGISTRY_DIR=/var/tmp/registry IMG=/var/tmp/containerd.img bash misc/fanotify/containerd-e2e.sh
         EOF
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $E/guest.sh" \
+        misc/fanotify/vm-run.sh 600 --cpus 4 --memory 6G --exec "bash $HANG_TIMEOUT 480 bash $E/guest.sh" \
           | tee "$E/vm.log"
         grep -qx '==== CONTAINERD E2E: PASS ====' "$E/vm.log"
     # The sanitizer jobs have no >= 6.14 kernel, so the nydus-service tests that need one (the
@@ -284,7 +323,7 @@ jobs:
           '$ASAN_SERVICE_TEST_BIN' --include-ignored --skip block_nbd:: --test-threads=4 --nocapture 2>&1
         echo "exit status \$?"
         EOF
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $D/guest.sh" | tee "$D/test.log"
+        misc/fanotify/vm-run.sh 200 --cpus 4 --memory 6G --exec "bash $HANG_TIMEOUT 120 bash $D/guest.sh" | tee "$D/test.log"
         # The kernel-fixture tests are ignored outside this VM, hence --include-ignored (the NBD
         # test needs a module the guest lacks), and --nocapture, without which libtest hides a
         # passing test's SKIP line. ASan exits non-zero on a report; the greps also catch one a

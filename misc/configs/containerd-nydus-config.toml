@@ -22,6 +22,10 @@ root = "/var/lib/containerd-nydus"
 # [proxy_plugins."nydus"] table.
 address = "/run/containerd-nydus/containerd-nydus-grpc.sock"
 cleanup_on_close = true
+# Idmap the mounts of user-namespaced (`hostUsers: false`) containers instead of letting
+# containerd chown a copy of the image. Only together with capabilities = ["remap-ids"] in
+# containerd's [proxy_plugins."nydus"] table; see docs/quickstart-containerd.md.
+remap_ids = false
 
 [snapshotter.daemon]
 # Each mount's /dev/fuse fd or fanotify group is parked in systemd's fd store,
@@ -58,6 +62,12 @@ borrow = false
 # fails (1-3600, default 120). Raise it on slow links; on the fanotify path a
 # reader stays blocked in the kernel this long when the backend stalls.
 # pending_fill_timeout_secs = 120
+# Optional hard cap on the memory the decoders of single-frame zstd layers hold
+# together; more decoders spare readers at different offsets a decode from the
+# frame start. A blob gets at most [snapshotter.daemon] threads decoders, and
+# those beyond its first start only while memory pressure is low (and only
+# within this cap when the kernel reports no memory pressure). Default: unset.
+# zstd_cursor_memory = "64Mi"
 # Seconds the fanotify path may take to reopen cache files without fanotify
 # events before failing with ETIMEDOUT (at least 1, default 10). Raise it when
 # opens on the cache filesystem are slow (docs/operations.md, "Timeouts of the

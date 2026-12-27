@@ -23,6 +23,7 @@ BASE_TEMPLATE='{{ template "base" . }}'
 : "${AUTO_RESTART:=false}"
 : "${RESTART_UNIT:=}"
 : "${RUNTIME_HANDLER:=nydus}"
+: "${REMAP_IDS:=false}"
 : "${SNAPSHOTTER_ADDRESS:?SNAPSHOTTER_ADDRESS is required}"
 : "${K3S_TEMPLATE:=}"
 : "${RKE2_TEMPLATE:=}"
@@ -69,6 +70,10 @@ settings() {
 [proxy_plugins.nydus]
   type = "snapshot"
   address = "$SNAPSHOTTER_ADDRESS"
+TOML
+  # Must match the snapshotter's remap_ids, or the IDs of user-namespaced pods get mapped twice.
+  [ "$REMAP_IDS" != true ] || echo '  capabilities = ["remap-ids"]'
+  cat << TOML
   [proxy_plugins.nydus.exports]
     enable_remote_snapshot_annotations = "true"
 TOML

@@ -51,6 +51,8 @@ pub(crate) mod go_json;
 pub mod grpc;
 pub mod layout;
 pub mod local_accel;
+#[cfg(target_os = "linux")]
+pub mod memory_pressure;
 pub mod metrics;
 #[cfg(feature = "migrate")]
 pub mod migrate;
@@ -68,6 +70,7 @@ pub mod store;
 pub mod sysctl;
 #[cfg(test)]
 mod test_containerd;
+pub mod unpack_shadow;
 
 /// Crate-local result type; all public APIs return `anyhow::Result`.
 pub type Result<T> = anyhow::Result<T>;
