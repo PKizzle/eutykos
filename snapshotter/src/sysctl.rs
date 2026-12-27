@@ -1126,6 +1126,43 @@ async fn metrics_response(controller: &SystemController) -> HttpResponse {
         push_metric(&mut body, name, value);
     }
 
+    let shadow = crate::unpack_shadow::counts();
+    for (name, help, value) in [
+        (
+            "snapshotter_skip_unpack_candidate_images_total",
+            "Images whose first rootfs prepare was accelerated right after their unpack.",
+            shadow.images.to_string(),
+        ),
+        (
+            "snapshotter_skip_unpack_candidate_seconds_total",
+            "Unpack prepare-to-commit seconds of those images, which a lazy commit could have skipped.",
+            shadow.seconds.to_string(),
+        ),
+        (
+            "snapshotter_skip_unpack_candidate_bytes_total",
+            "Extracted bytes of those unpacks.",
+            shadow.bytes.to_string(),
+        ),
+    ] {
+        body.push_str(&format!(
+            "# HELP {name} {help}\n# TYPE {name} counter\n{name} {value}\n"
+        ));
+    }
+    body.push_str(
+        "# HELP snapshotter_unpack_prepares_total Unpack prepares, by whether CRI's image annotations came with them.\n# TYPE snapshotter_unpack_prepares_total counter\n",
+    );
+    for (present, count) in [
+        ("present", shadow.with_cri_labels),
+        ("absent", shadow.without_cri_labels),
+    ] {
+        push_labeled_metric(
+            &mut body,
+            "snapshotter_unpack_prepares_total",
+            &[("cri_labels", present)],
+            count,
+        );
+    }
+
     render_zstd_cursor_metrics(&mut body);
 
     body.push_str("# HELP nydusd_counts The counts of nydus daemon.\n");
@@ -1374,6 +1411,31 @@ fn render_zstd_cursor_metrics(body: &mut String) {
             "nydus_snapshotter_zstd_cursor_skipped_bytes_total",
             "Decompressed bytes of large zstd contexts decoded only to reach a read's offset.",
             skipped,
+        ),
+    ] {
+        body.push_str(&format!("# HELP {name} {help}\n# TYPE {name} counter\n"));
+        push_metric(body, name, value);
+    }
+    let name = "nydus_snapshotter_zstd_cursor_bytes";
+    body.push_str(&format!(
+        "# HELP {name} Memory held by the decoders of large zstd contexts.\n# TYPE {name} gauge\n"
+    ));
+    push_metric(
+        body,
+        name,
+        nydus_utils::compress::zstd_frames::cursor_memory(),
+    );
+    let (released, refused) = nydus_utils::compress::zstd_frames::pressure_counters();
+    for (name, help, value) in [
+        (
+            "nydus_snapshotter_zstd_cursors_released_on_pressure_total",
+            "Idle decoders beyond a blob's first released when memory pressure was signalled.",
+            released,
+        ),
+        (
+            "nydus_snapshotter_zstd_cursors_refused_under_pressure_total",
+            "Decoders beyond a blob's first not started because memory pressure was high.",
+            refused,
         ),
     ] {
         body.push_str(&format!("# HELP {name} {help}\n# TYPE {name} counter\n"));
@@ -1959,12 +2021,16 @@ mod tests {
         for name in [
             "nydus_snapshotter_zstd_cursor_restarts_total",
             "nydus_snapshotter_zstd_cursor_skipped_bytes_total",
+            "nydus_snapshotter_zstd_cursors_released_on_pressure_total",
+            "nydus_snapshotter_zstd_cursors_refused_under_pressure_total",
         ] {
             assert!(
                 body.contains(&format!("# TYPE {name} counter\n{name} ")),
                 "{name}"
             );
         }
+        let name = "nydus_snapshotter_zstd_cursor_bytes";
+        assert!(body.contains(&format!("# TYPE {name} gauge\n{name} ")));
     }
 
     fn test_controller(root: PathBuf) -> SystemController {
