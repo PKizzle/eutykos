@@ -584,6 +584,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "Miri does not support getgid")]
     fn owners_are_mapped_into_the_container_namespace() {
         let root = fake_root();
         fs::write(root.path().join("vol/data"), b"x").unwrap();

@@ -1345,14 +1345,18 @@ mod tests {
 
     /// Pressure ends a trigger window after its last event.
     #[test]
+    #[cfg_attr(miri, ignore = "leaks its monitors, which live as long as the process")]
     fn pressure_is_low_again_a_window_after_the_last_event() {
         assert_eq!(pressure(0).is_low(), None, "no monitor");
-        let pressure = pressure(1);
-        assert_eq!(pressure.is_low(), Some(true));
-        pressure.signal();
-        assert_eq!(pressure.is_low(), Some(false));
+        // An hour, so that a slow machine still looks within the window.
+        let long = pressure(3_600_000);
+        assert_eq!(long.is_low(), Some(true));
+        long.signal();
+        assert_eq!(long.is_low(), Some(false));
+        let short = pressure(1);
+        short.signal();
         std::thread::sleep(std::time::Duration::from_millis(5));
-        assert_eq!(pressure.is_low(), Some(true));
+        assert_eq!(short.is_low(), Some(true));
     }
 
     /// A pressure event releases idle cursors beyond a blob's first, never the one in use.
