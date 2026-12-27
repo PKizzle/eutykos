@@ -47,6 +47,13 @@ pub struct SnapshotterSection {
     /// Clean up state on graceful shutdown.
     #[serde(default)]
     pub cleanup_on_close: bool,
+    /// Idmap the mounts of user-namespaced containers (`hostUsers: false`)
+    /// from the `containerd.io/snapshot/{uid,gid}mapping` labels instead of
+    /// letting containerd chown a copy of the image. Turn it on together with
+    /// `capabilities = ["remap-ids"]` in containerd's
+    /// `[proxy_plugins.nydus]` entry, never alone.
+    #[serde(default)]
+    pub remap_ids: bool,
 
     #[serde(default)]
     pub daemon: DaemonConfig,
@@ -125,6 +132,7 @@ impl Default for SnapshotterSection {
             root: default_root(),
             address: default_address(),
             cleanup_on_close: false,
+            remap_ids: false,
             daemon: DaemonConfig::default(),
             fs_driver_policy: FsDriverSelectionPolicy::default(),
             fs_drivers: default_fs_drivers(),
@@ -455,6 +463,8 @@ pub enum ConfigError {
         value: String,
         reason: String,
     },
+    #[error("invalid [snapshotter.cache].zstd_cursor_memory value {value:?}: {reason}")]
+    InvalidZstdCursorMemory { value: String, reason: String },
     #[error("[snapshotter.daemon].startup_timeout_secs must be positive")]
     InvalidDaemonStartupTimeout,
     #[error("invalid [snapshotter.cache].pending_fill_timeout_secs")]
@@ -708,6 +718,14 @@ pub struct CacheConfig {
     /// Deprecated wall-clock form of `node_view_cpu_secs_per_mib`, read the same way.
     #[serde(default, skip_serializing)]
     pub node_view_timeout_secs_per_mib: Option<u64>,
+    /// Optional hard cap on the memory the decoders of single-frame zstd layers hold together
+    /// (`"64Mi"`, or `"max"`). Each blob gets its first decoder regardless, and at most
+    /// `[snapshotter.daemon] threads` decoders; more decoders let readers at different offsets
+    /// continue where they are instead of decoding again from the frame start. They start only
+    /// while the snapshotter's memory pressure is low, and within this cap when it is set.
+    /// Without memory pressure information (no PSI) they start only within this cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zstd_cursor_memory: Option<String>,
 }
 
 /// Default of `node_view_cpu_secs`. A build of a 20 KiB bootstrap used 0.03 s of CPU on a
@@ -804,6 +822,24 @@ impl Default for CacheConfig {
             node_view_cpu_secs_per_mib: None,
             node_view_timeout_secs: None,
             node_view_timeout_secs_per_mib: None,
+            zstd_cursor_memory: None,
+        }
+    }
+}
+
+impl CacheConfig {
+    /// `zstd_cursor_memory` in bytes, `None` when unset; `"max"` is `u64::MAX`.
+    pub fn zstd_cursor_memory(&self) -> Result<Option<u64>, ConfigError> {
+        let Some(value) = &self.zstd_cursor_memory else {
+            return Ok(None);
+        };
+        let invalid = |reason: String| ConfigError::InvalidZstdCursorMemory {
+            value: value.clone(),
+            reason,
+        };
+        match crate::cgroup::normalize_memory_value(value).map_err(|e| invalid(format!("{e:#}")))? {
+            max if max == "max" => Ok(Some(u64::MAX)),
+            bytes => bytes.parse().map(Some).map_err(|e| invalid(format!("{e}"))),
         }
     }
 }
@@ -1705,6 +1741,7 @@ impl SnapshotterConfig {
         self.snapshotter.daemon.startup_timeout()?;
         self.snapshotter.cgroup.memory_controls()?;
         crate::retention::Policy::from_config(&self.snapshotter.cache)?;
+        self.snapshotter.cache.zstd_cursor_memory()?;
         self.snapshotter.auto_zran.peer_sidecar_wait()?;
         self.snapshotter.auto_zran.peer_sidecar_retry()?;
         let file_cache = crate::daemon::config_builder::file_cache_options(self);
@@ -2862,6 +2899,29 @@ mirrors = ["https://mirror.example.test"]
         let config: SnapshotterConfig =
             toml::from_str("[snapshotter]\n\n[backends.registry]\n").expect("parse");
         config.validate().expect("no mirrors is valid");
+    }
+
+    #[test]
+    fn config_zstd_cursor_memory_is_parsed_and_validated() {
+        let parse = |cache: &str| -> SnapshotterConfig {
+            toml::from_str(&format!("[snapshotter]\n\n[snapshotter.cache]\n{cache}\n"))
+                .expect("parse")
+        };
+        let memory = |cache: &str| parse(cache).snapshotter.cache.zstd_cursor_memory();
+        assert_eq!(memory("").unwrap(), None);
+        assert_eq!(
+            memory("zstd_cursor_memory = \"64Mi\"").unwrap(),
+            Some(64 << 20)
+        );
+        assert_eq!(
+            memory("zstd_cursor_memory = \"max\"").unwrap(),
+            Some(u64::MAX)
+        );
+        let config = parse("zstd_cursor_memory = \"lots\"");
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidZstdCursorMemory { .. })
+        ));
     }
 
     #[test]
