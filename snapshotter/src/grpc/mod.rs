@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use tracing::{debug, info, warn};
 
 /// How old an auto-zran per-job scratch directory's mtime must be before the
@@ -469,6 +469,9 @@ fn stamp_of(labels: &HashMap<String, String>) -> Option<Stamp<'_>> {
     })
 }
 
+/// The prefix of the image annotations containerd's CRI adds to unpack prepares.
+const CRI_LABEL_PREFIX: &str = "containerd.io/snapshot/cri.";
+
 /// Whether a `Prepare` is containerd's unpacker extracting a layer.
 fn is_unpack(labels: &HashMap<String, String>) -> bool {
     labels.contains_key(crate::source::TARGET_SNAPSHOT_REF)
@@ -670,6 +673,29 @@ impl NydusSnapshotter {
         }
     }
 
+    /// containerd prepares `<id>-remap`, unlabelled, to chown a copy of the
+    /// parent when the proxy plugin lacks the `remap-ids` capability, and then
+    /// still sends the labels on the container's snapshot on top of it. Under
+    /// `remap_ids` that maps the IDs twice, so name the fix.
+    fn note_remap_fallback(&self, key: &str, labels: &HashMap<String, String>) {
+        static LOGGED: std::sync::Once = std::sync::Once::new();
+        if !self.config.snapshotter.remap_ids
+            || !key.ends_with("-remap")
+            || labels.contains_key(crate::overlay::UID_MAPPING)
+        {
+            return;
+        }
+        self.metrics.record_remap_fallback();
+        LOGGED.call_once(|| {
+            tracing::error!(
+                key,
+                "containerd is chowning a copy of the image although snapshotter.remap_ids is on; \
+                 add capabilities = [\"remap-ids\"] to containerd's [proxy_plugins.nydus], or turn \
+                 remap_ids off"
+            )
+        });
+    }
+
     /// Release the references `key` held, once its row is gone from the store.
     async fn release_daemon_holds(&self, key: &str, holds: &[String]) {
         for image_ref in holds {
@@ -732,6 +758,36 @@ impl NydusSnapshotter {
     /// converted nydus-meta layers) because the auto-accel path uses a
     /// localfs+fanotify daemon over symlinked gzip layers, not a registry
     /// FUSE/RAFS mount.
+    /// Count the unpacks of `unpacked` (taking `took`) as ones a lazy commit could have skipped
+    /// for `image_ref`, with their extracted bytes measured off the request path.
+    fn count_skip_unpack_candidate(&self, image_ref: &str, took: Duration, unpacked: Vec<String>) {
+        let (overlay, store, image_ref) = (
+            self.overlay.clone(),
+            Arc::clone(&self.store),
+            image_ref.to_string(),
+        );
+        compio::runtime::spawn(async move {
+            let layers = unpacked.len();
+            let bytes = blocking::unblock(move || {
+                unpacked
+                    .iter()
+                    .filter_map(|key| overlay.usage(&store, key).ok())
+                    .map(|(size, _)| size.max(0) as u64)
+                    .sum::<u64>()
+            })
+            .await;
+            crate::unpack_shadow::add_candidate(took, bytes);
+            info!(
+                image_ref,
+                layers,
+                unpack_seconds = took.as_secs_f64(),
+                bytes,
+                "skip-unpack candidate: the sidecar was resolvable right after the unpack"
+            );
+        })
+        .detach();
+    }
+
     async fn resolve_auto_accel_mount(
         &self,
         image_ref: &str,
@@ -1014,16 +1070,31 @@ impl NydusSnapshotter {
         }
     }
 
+    /// `labels` are the snapshot's own, which carry its ID mapping.
     fn rewrite_mounts_with_daemon(
         &self,
         key: &str,
         daemon_mountpoint: &Path,
         readonly: bool,
-    ) -> Vec<snapshots::api::types::Mount> {
-        vec![
-            self.overlay
-                .mount_with_daemon(key, daemon_mountpoint, readonly),
-        ]
+        labels: &HashMap<String, String>,
+    ) -> Result<Vec<snapshots::api::types::Mount>, SnapshotterError> {
+        let idmap = self
+            .overlay
+            .idmap(labels)
+            .map_err(|e| SnapshotterError::invalid_argument(format!("{e:#}")))?;
+        if idmap.is_some() && is_fuse_mount(daemon_mountpoint) {
+            return Err(SnapshotterError::failed_precondition(format!(
+                "{} is a FUSE mount, which cannot be idmapped: user-namespace pods need the \
+                 fanotify, blockdev or tarfs driver",
+                daemon_mountpoint.display()
+            )));
+        }
+        Ok(vec![self.overlay.mount_with_daemon(
+            key,
+            daemon_mountpoint,
+            readonly,
+            idmap.as_ref(),
+        )])
     }
 }
 
@@ -1162,7 +1233,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                 .resolve_nydus_mount(&parent, &labels, &key, stamp.as_ref())
                 .await?
             {
-                return Ok(self.rewrite_mounts_with_daemon(&key, &daemon_mnt, readonly));
+                return self.rewrite_mounts_with_daemon(&key, &daemon_mnt, readonly, &labels);
             }
             // A committed snapshot can inherit the stamp but has no mounts;
             // the overlay engine answers it below.
@@ -1172,7 +1243,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                     .resolve_stamped_daemon_mount(&parent, stamp, &key)
                     .await?
             {
-                return Ok(self.rewrite_mounts_with_daemon(&key, &daemon_mnt, readonly));
+                return self.rewrite_mounts_with_daemon(&key, &daemon_mnt, readonly, &labels);
             }
 
             self.overlay.mounts(store, &key).map_err(|e| {
@@ -1201,6 +1272,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                 ?labels,
                 "prepare snapshot"
             );
+            self.note_remap_fallback(&key, &labels);
             let store = self.store.as_ref();
             let outcome = self
                 .overlay
@@ -1216,13 +1288,20 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                 // commits the result as a chain every image with it shares,
                 // so they are always the plain overlay of the parent chain.
                 // Their labels come from the image manifest being pulled.
-                PrepareOutcome::Mounts(mounts) if is_unpack(&labels) => Ok(mounts),
+                PrepareOutcome::Mounts(mounts) if is_unpack(&labels) => {
+                    crate::unpack_shadow::unpack_prepared(
+                        &key,
+                        labels.keys().any(|k| k.starts_with(CRI_LABEL_PREFIX)),
+                    );
+                    Ok(mounts)
+                }
                 PrepareOutcome::Mounts(mounts) => {
+                    let (unpack_took, unpacked) = crate::unpack_shadow::take_chain(store, &parent);
                     if let Some((_, daemon_mnt)) =
                         self.resolve_nydus_mount(&parent, &labels, &key, None).await?
                     {
                         debug!(key, parent, mountpoint = %daemon_mnt.display(), "prepared nydus rootfs");
-                        return Ok(self.rewrite_mounts_with_daemon(&key, &daemon_mnt, false));
+                        return self.rewrite_mounts_with_daemon(&key, &daemon_mnt, false, &labels);
                     }
                     // Name the image for this prepare. containerd's CRI plugin
                     // sends no image label on the container rootfs prepare,
@@ -1252,10 +1331,13 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                             self.resolve_auto_accel_mount(image_ref, &key, AccelIdentity::Parent(&parent)).await?
                     {
                         info!(key, parent, image_ref, mountpoint = %daemon_mnt.display(), "prepared auto-accel rootfs");
+                        if !unpacked.is_empty() {
+                            self.count_skip_unpack_candidate(image_ref, unpack_took, unpacked);
+                        }
                         // No nydus meta layer exists in this chain for remove()
                         // to find the daemon by — record it on the snapshot.
                         self.stamp_daemon_ref_label(&key, image_ref, &bootstrap);
-                        return Ok(self.rewrite_mounts_with_daemon(&key, &daemon_mnt, false));
+                        return self.rewrite_mounts_with_daemon(&key, &daemon_mnt, false, &labels);
                     }
 
                     // Published nydus images: a nydus entry of the image's own
@@ -1278,7 +1360,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                                 // Like the auto-accel branch: no meta layer for
                                 // remove() to find the daemon by.
                                 self.stamp_daemon_ref_label(&key, &image_ref, &bootstrap);
-                                return Ok(self.rewrite_mounts_with_daemon(&key, &mountpoint, false));
+                                return self.rewrite_mounts_with_daemon(&key, &mountpoint, false, &labels);
                             }
                         }
                     }
@@ -1378,7 +1460,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                 .resolve_nydus_mount(&parent, &labels, &key, None)
                 .await?
             {
-                return Ok(self.rewrite_mounts_with_daemon(&key, &daemon_mnt, true));
+                return self.rewrite_mounts_with_daemon(&key, &daemon_mnt, true, &labels);
             }
             Ok(mounts)
         }
@@ -1410,6 +1492,7 @@ impl snapshots::Snapshotter for NydusSnapshotter {
                     grpc_error(&e)
                 })?;
             debug!(name, key, "committed snapshot");
+            crate::unpack_shadow::committed(&name, &key);
             self.release_daemon_holds(&key, &holds).await;
             Ok(())
         }
@@ -1914,6 +1997,21 @@ pub async fn serve_with_supervisor(
     Ok(())
 }
 
+/// Whether `path` is the root of a FUSE mount. FUSE idmaps only when the
+/// daemon opts in (`FUSE_ALLOW_IDMAP`), which fuse-backend-rs does not.
+fn is_fuse_mount(path: &Path) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        use nix::sys::statfs::{FUSE_SUPER_MAGIC, statfs};
+        statfs(path).is_ok_and(|fs| fs.filesystem_type() == FUSE_SUPER_MAGIC)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// Axum middleware running each request on its own task, so a client that gives up cannot stop
 /// it halfway: hyper drops a cancelled request's future at whatever await it reached, which for a
 /// `Prepare` starting or healing a daemon leaves the daemon untracked and its mount unserved.
@@ -2055,6 +2153,114 @@ pub(crate) mod tests {
         config.snapshotter.features.referrer_detect = false;
         config.snapshotter.features.dual_index_detect = false;
         test_snapshotter_with_config(root, config)
+    }
+
+    fn remap_snapshotter(root: &Path) -> NydusSnapshotter {
+        let mut config = SnapshotterConfig::default();
+        config.snapshotter.root = root.to_path_buf();
+        config.snapshotter.features.referrer_detect = false;
+        config.snapshotter.features.dual_index_detect = false;
+        config.snapshotter.remap_ids = true;
+        test_snapshotter_with_config(root, config)
+    }
+
+    fn remap_fallbacks(snapshotter: &NydusSnapshotter) -> bool {
+        snapshotter
+            .metrics
+            .render_prometheus(crate::metrics::CacheMetricSnapshot::default())
+            .contains("snapshotter_remap_fallback_total 1")
+    }
+
+    #[compio::test]
+    async fn remap_copy_under_remap_ids_is_counted() {
+        let dir = tempdir().unwrap();
+        let snapshotter = remap_snapshotter(dir.path());
+        // A labelled container snapshot is the capability working.
+        let mapped = HashMap::from([
+            (
+                crate::overlay::UID_MAPPING.to_string(),
+                format!("0:{}:1", nix::unistd::geteuid()),
+            ),
+            (
+                "containerd.io/snapshot/gidmapping".to_string(),
+                format!("0:{}:1", nix::unistd::getegid()),
+            ),
+        ]);
+        snapshotter
+            .prepare("k8s.io/1/ctr".into(), String::new(), mapped)
+            .await
+            .unwrap();
+        assert!(!remap_fallbacks(&snapshotter));
+        // containerd's chown fallback: `<id>-remap`, unlabelled.
+        snapshotter
+            .prepare(
+                "k8s.io/2/sha256:abc-remap".into(),
+                String::new(),
+                HashMap::new(),
+            )
+            .await
+            .unwrap();
+        assert!(remap_fallbacks(&snapshotter));
+
+        // Without remap_ids the fallback is containerd doing its job.
+        let dir = tempdir().unwrap();
+        let snapshotter = plain_prepare_snapshotter(dir.path());
+        snapshotter
+            .prepare(
+                "k8s.io/2/sha256:abc-remap".into(),
+                String::new(),
+                HashMap::new(),
+            )
+            .await
+            .unwrap();
+        assert!(!remap_fallbacks(&snapshotter));
+    }
+
+    /// The daemon path through `Mounts`: a stamped snapshot of a
+    /// user-namespaced container gets the mapping on its daemon overlay.
+    #[compio::test]
+    async fn mounts_idmap_a_stamped_daemon_overlay() {
+        let dir = tempdir().unwrap();
+        let snapshotter = remap_snapshotter(dir.path());
+        let image_ref = "registry.invalid.test/team/app:1";
+        let key = "k8s.io/3/ctr";
+        let (uid, gid) = (
+            nix::unistd::geteuid().as_raw(),
+            nix::unistd::getegid().as_raw(),
+        );
+        let labels = HashMap::from([
+            (
+                crate::overlay::UID_MAPPING.to_string(),
+                format!("0:{uid}:1"),
+            ),
+            (
+                "containerd.io/snapshot/gidmapping".to_string(),
+                format!("0:{gid}:1"),
+            ),
+        ]);
+        snapshotter
+            .prepare(key.to_string(), String::new(), labels)
+            .await
+            .unwrap();
+        snapshotter.stamp_daemon_ref_label(key, image_ref, Path::new("/tmp/bootstrap"));
+        let daemon_mnt = dir.path().join("daemons/app/mnt");
+        std::fs::create_dir_all(&daemon_mnt).unwrap();
+        snapshotter
+            .supervisor
+            .insert_test_instance(image_ref, daemon_mnt.clone())
+            .await;
+        let mounts = snapshotter.mounts(key.to_string()).await.unwrap();
+        let options = &mounts[0].options;
+        assert!(options.contains(&format!("lowerdir={}", daemon_mnt.display())));
+        assert!(
+            options.contains(&format!("uidmap=0:{uid}:1")),
+            "{options:?}"
+        );
+        assert!(
+            options.contains(&format!("gidmap=0:{gid}:1")),
+            "{options:?}"
+        );
+        assert!(!is_fuse_mount(&daemon_mnt));
     }
 
     /// containerd starts a task from `Mounts(key)`, not from the `Prepare`
@@ -2239,6 +2445,57 @@ pub(crate) mod tests {
             .await
             .unwrap();
         assert_eq!(record.holders, 0);
+    }
+
+    /// Unpacks are timed by the snapshot they commit, and the first rootfs prepare over the chain
+    /// takes them: one that is not accelerated counts nothing, and a later one finds nothing.
+    #[compio::test]
+    async fn the_first_rootfs_prepare_takes_the_chain_s_unpack_times() {
+        let dir = tempdir().unwrap();
+        let snapshotter = plain_prepare_snapshotter(dir.path());
+        let before = crate::unpack_shadow::counts();
+        let mut parent = String::new();
+        for layer in ["shadow-base", "shadow-top"] {
+            let key = format!("extract-{layer}");
+            let labels = HashMap::from([(TARGET_SNAPSHOT_REF.to_string(), layer.to_string())]);
+            snapshotter
+                .prepare(key.clone(), parent.clone(), labels)
+                .await
+                .unwrap();
+            snapshotter
+                .commit(layer.to_string(), key, HashMap::new())
+                .await
+                .unwrap();
+            parent = layer.to_string();
+        }
+        let after = crate::unpack_shadow::counts();
+        assert!(after.without_cri_labels >= before.without_cri_labels + 2);
+
+        let (took, taken) = crate::unpack_shadow::take_chain(&snapshotter.store, "shadow-top");
+        assert_eq!(taken, ["shadow-top", "shadow-base"]);
+        assert!(took > Duration::ZERO);
+        assert!(
+            crate::unpack_shadow::take_chain(&snapshotter.store, "shadow-top")
+                .1
+                .is_empty()
+        );
+
+        for layer in ["shadow-base", "shadow-top"] {
+            crate::unpack_shadow::unpack_prepared(&format!("again-{layer}"), false);
+            crate::unpack_shadow::committed(layer, &format!("again-{layer}"));
+        }
+        snapshotter
+            .prepare(
+                "shadow-rootfs".to_string(),
+                "shadow-top".to_string(),
+                HashMap::new(),
+            )
+            .await
+            .unwrap();
+        let (took, taken) = crate::unpack_shadow::take_chain(&snapshotter.store, "shadow-top");
+        assert!(taken.is_empty(), "{taken:?}");
+        assert_eq!(took, Duration::ZERO);
+        assert_eq!(crate::unpack_shadow::counts().images, before.images);
     }
 
     #[compio::test]
