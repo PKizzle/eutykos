@@ -291,6 +291,7 @@ refused() {
   check "installed nothing" node sh -c "! ls /etc/systemd/system/$UNIT /etc/nydus /usr/local/bin/nydus-image 2> /dev/null"
 }
 old_systemd() { # comes before the real systemctl in PATH
+  # shellcheck disable=SC2016 # the node's shell expands it
   node sh -c 'printf "%s\n" "#!/bin/sh" "[ \"\$1\" != --version ] || { echo \"systemd 238 (238)\"; exit; }" \
     "exec /usr/bin/systemctl \"\$@\"" > /usr/local/sbin/systemctl && chmod +x /usr/local/sbin/systemctl'
 }
