@@ -24,6 +24,8 @@ imagePullSecrets: []
 #                  FileDescriptorStorePreserve) on the node and writable /usr/local/bin, /etc/nydus
 #                  and /etc/systemd/system. Logs live in the host journal (the pod follows it), and
 #                  resource limits apply to the unit (hostSystemd.serviceExtra), not to the pod.
+#                  Recommended for new installations. On a node that lacks one of the requirements
+#                  the pod fails and says which one.
 deploymentMode: pod
 
 hostSystemd:

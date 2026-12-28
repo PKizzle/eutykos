@@ -266,7 +266,8 @@ Every release publishes the chart as an OCI artifact and in a Helm repository:
 
 ```bash
 helm install nydus oci://ghcr.io/pkizzle/eutykos/helm/nydus-snapshotter --version <version> \
-  --namespace nydus-system --create-namespace
+  --namespace nydus-system --create-namespace \
+  --set deploymentMode=hostSystemd
 
 helm repo add nydus-snapshotter https://pkizzle.github.io/eutykos
 ```
@@ -282,12 +283,16 @@ To install from a checkout with an image of your own:
 ```bash
 helm install nydus deploy/helm/nydus-snapshotter \
   --namespace nydus-system --create-namespace \
+  --set deploymentMode=hostSystemd \
   --set image.repository=<registry>/nydus-snapshotter \
   --set image.tag=<tag> \
   --set hostPaths.containerdSock=/run/k3s/containerd/containerd.sock
 ```
 
 Set `hostPaths.containerdSock` to `/run/containerd/containerd.sock` for vanilla containerd.
+
+`deploymentMode=hostSystemd` is recommended for new installations. Use `pod` on nodes without systemd or
+with a read-only system; see [Deployment modes](#deployment-modes).
 
 ## Deployment modes
 
@@ -303,8 +308,16 @@ Set `hostPaths.containerdSock` to `/run/containerd/containerd.sock` for vanilla 
 | Resource limits | `daemonset.resources` | `hostSystemd.serviceExtra` (`MemoryMax=`, `CPUWeight=`, …); `daemonset.resources` does not apply |
 | Node requirements | any node that allows privileged pods | systemd (254+ for `FileDescriptorStorePreserve=`), writable `/usr/local/bin`, `/etc/nydus` and `/etc/systemd/system` |
 
-`pod` mode works everywhere, including immutable OSes without systemd. On those it serves images over
-FUSE or a block device; fanotify needs an fd store.
+`hostSystemd` is recommended wherever the node meets its requirements. `pod` mode works everywhere,
+including immutable OSes without systemd. On those it serves images over FUSE or a block device; fanotify
+needs an fd store. The mode applies to all nodes of a release.
+
+| Node OS | Mode |
+| --- | --- |
+| Distributions with systemd 254+ and a writable `/usr/local/bin` | `hostSystemd` |
+| Talos (its own init, no systemd), Alpine (OpenRC) | `pod` |
+| Flatcar (read-only `/usr`, `/usr/local` included) | `pod` |
+| Bottlerocket | none; see [Limitations](#limitations) |
 
 ### hostSystemd
 
@@ -333,7 +346,9 @@ compatible glibc; the installer refuses binaries that do not run.
 
 The installer owns the four files above. It refuses to replace a `nydus-snapshotter.service` it did
 not write (a unit without its `# Managed by the nydus-snapshotter Helm chart` line); remove such a
-unit first. Hosts with a read-only `/usr/local/bin` (Flatcar, for example) cannot use this mode.
+unit first. On a node without the unit it first checks the requirements above. If one is missing, it
+changes nothing and exits with a message that names it, which `kubectl logs` and `kubectl describe pod`
+show; it does not fall back to `pod` mode by itself.
 
 **Uninstall.** `helm uninstall` runs a pre-delete hook Job (image `hostSystemd.uninstall.image`,
 `registry.k8s.io/kubectl` by default; mirror it for air-gapped clusters). The Job patches the
