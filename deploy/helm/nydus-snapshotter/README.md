@@ -306,7 +306,7 @@ with a read-only system; see [Deployment modes](#deployment-modes).
 | Pod replacement (chart upgrade, eviction, liveness restart) | restarts the snapshotter | does not touch the service; the unit restarts only when its binary, config or unit file changed |
 | Logs | `kubectl logs` | host journal (`journalctl -u nydus-snapshotter`); the pod follows it, so `kubectl logs` shows it too |
 | Resource limits | `daemonset.resources` | `hostSystemd.serviceExtra` (`MemoryMax=`, `CPUWeight=`, …); `daemonset.resources` does not apply |
-| Node requirements | any node that allows privileged pods | systemd (254+ for `FileDescriptorStorePreserve=`), writable `/usr/local/bin`, `/etc/nydus` and `/etc/systemd/system` |
+| Node requirements | any node that allows privileged pods | systemd 239+, writable `/usr/local/bin`, `/etc/nydus` and `/etc/systemd/system` |
 
 `hostSystemd` is recommended wherever the node meets its requirements. `pod` mode works everywhere,
 including immutable OSes without systemd. On those it serves images over FUSE or a block device; fanotify
@@ -314,7 +314,7 @@ needs an fd store. The mode applies to all nodes of a release.
 
 | Node OS | Mode |
 | --- | --- |
-| Distributions with systemd 254+ and a writable `/usr/local/bin` | `hostSystemd` |
+| Distributions with systemd 239+ and a writable `/usr/local/bin`, such as RHEL 8, Ubuntu 22.04 and Debian 12 or newer | `hostSystemd` |
 | Talos (its own init, no systemd), Alpine (OpenRC) | `pod` |
 | Flatcar (read-only `/usr`, `/usr/local` included) | `pod` |
 | Bottlerocket | none; see [Limitations](#limitations) |

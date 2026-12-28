@@ -53,7 +53,7 @@ Type=notify
 NotifyAccess=main
 # One fd per concurrently mounted nydus image; 128 is generous headroom.
 FileDescriptorStoreMax=128
-# Keep stored fds across restarts (systemd >= 254 defaults to this for Type=notify).
+# Keep stored fds across restarts (the default; systemd before 254 does the same and does not know the key).
 # FileDescriptorStorePreserve=restart
 Restart=always
 KillMode=process

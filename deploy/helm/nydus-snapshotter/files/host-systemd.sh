@@ -70,8 +70,9 @@ missing() {
     return
   fi
   version=$(host systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p')
-  if [ "${version:-0}" -lt 254 ]; then
-    echo "systemd 254 or newer (it has ${version:-an unknown version})"
+  # The oldest version misc/helm/host-systemd-test.sh keeps mounts alive on across a restart.
+  if [ "${version:-0}" -lt 239 ]; then
+    echo "systemd 239 or newer (it has ${version:-an unknown version})"
     return
   fi
   readonly_dirs=
