@@ -13,6 +13,8 @@
 #       (snapshotter/src/probe/mod.rs) reports it present
 #   H7  the pod probes and `run` (journal follow) work against the host unit
 #   H8  uninstall leaves no unit, files or process; a unit the chart did not install is left alone
+#   H9  a node without systemd, with an old one or with a read-only target folder is refused with one
+#       message and left unchanged; an old systemd does not stop the update of an installed unit
 #
 # Requirements: docker (privileged containers, cgroup v2 host), helm, yq (mikefarah).
 #   IMAGE=ghcr.io/pkizzle/nydus:v3.6.0 misc/helm/host-systemd-test.sh
@@ -182,6 +184,36 @@ node sh -c "printf '[Service]\nExecStart=/bin/sleep infinity\n' > /etc/systemd/s
 installer uninstall > /dev/null
 check "a unit the chart did not install is left alone" node test -f /etc/systemd/system/$UNIT
 if installer install > /dev/null 2>&1; then fail "install replaced a foreign unit"; else pass "install refuses a foreign unit"; fi
+node rm "/etc/systemd/system/$UNIT"
+
+step "H9 unsuitable nodes"
+# refused <what the node lacks>: the install fails with one line that names it and the way out.
+refused() {
+  local out
+  if out=$(installer install 2>&1); then fail "install without $1 succeeded"; return; fi
+  printf '    %s\n' "$out"
+  check "names '$1'" grep -qF "it lacks $1." <<< "$out"
+  check "names deploymentMode=pod" grep -q "deploymentMode=pod" <<< "$out"
+  check "says so in one line" test "$(wc -l <<< "$out")" -eq 1
+  check "installed nothing" node sh -c "! ls /etc/systemd/system/$UNIT /etc/nydus /usr/local/bin/nydus-image 2> /dev/null"
+}
+old_systemd() { # comes before the real systemctl in PATH
+  node sh -c 'printf "%s\n" "#!/bin/sh" "[ \"\$1\" != --version ] || { echo \"systemd 252 (252.39)\"; exit; }" \
+    "exec /usr/bin/systemctl \"\$@\"" > /usr/local/sbin/systemctl && chmod +x /usr/local/sbin/systemctl'
+}
+node mount --bind /usr/local/bin /usr/local/bin
+node mount -o remount,bind,ro /usr/local/bin
+refused "write access to /usr/local/bin"
+node umount /usr/local/bin
+node mv /run/systemd/system /run/systemd/system.hidden
+refused "systemd as its init system"
+node mv /run/systemd/system.hidden /run/systemd/system
+old_systemd
+refused "systemd 254 or newer (it has 252)"
+node rm /usr/local/sbin/systemctl
+installer install > /dev/null
+old_systemd
+check "an installed unit is still updated" installer install
 
 echo
 if [ "$FAILURES" -gt 0 ]; then echo "FAILED: $FAILURES check(s)"; exit 1; fi

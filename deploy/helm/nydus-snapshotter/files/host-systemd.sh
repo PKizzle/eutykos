@@ -63,10 +63,43 @@ put() {
 
 managed_unit() { host grep -qxF "$OWNER_TAG" "$UNIT_FILE" 2> /dev/null; }
 
+# What this node lacks to run the unit, or nothing.
+missing() {
+  if ! host test -d /run/systemd/system; then
+    echo "systemd as its init system"
+    return
+  fi
+  version=$(host systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p')
+  if [ "${version:-0}" -lt 254 ]; then
+    echo "systemd 254 or newer (it has ${version:-an unknown version})"
+    return
+  fi
+  readonly_dirs=
+  for f in "$UNIT_FILE" "$CONFIG" "$BIN_DIR/nydus-image"; do
+    # A write tells more than `test -w`, which some shells always pass for root.
+    host sh -c '
+      d=$(dirname "$1")
+      until [ -d "$d" ]; do d=$(dirname "$d"); done
+      : > "$d/.nydus-snapshotter-write-test" && rm "$d/.nydus-snapshotter-write-test"' sh "$f" ||
+      readonly_dirs="$readonly_dirs $(dirname "$f")"
+  done
+  [ -z "$readonly_dirs" ] || echo "write access to$readonly_dirs"
+}
+
 install() {
   if host test -e "$UNIT_FILE" && ! managed_unit; then
     log "$UNIT_FILE exists and was not installed by this chart; remove it or use deploymentMode=pod"
     exit 1
+  fi
+  if ! managed_unit; then
+    lacks=$(missing 2> /dev/null)
+    if [ -n "$lacks" ]; then
+      log "this node cannot run nydus as a host service: it lacks $lacks. The alternative is" \
+        "deploymentMode=pod, which runs on any node but never uses the fanotify driver, and there a" \
+        "restart of the snapshotter pod breaks running containers on FUSE images" \
+        "(\"Deployment modes\" in the chart README)"
+      exit 1
+    fi
   fi
   # The unit goes first: once it carries the owner tag, uninstall removes everything below.
   put "$SRC_UNIT" "$UNIT_FILE" 0644

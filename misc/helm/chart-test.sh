@@ -93,6 +93,9 @@ else
   fail "snapshotter config differs between modes"
 fi
 
+expect "a failed install shows in the pod status" host.yaml \
+  "$POD | .containers[0].terminationMessagePolicy" FallbackToLogsOnError
+
 echo "### hostSystemd uninstall hook"
 expect "pre-delete hook" host.yaml "$JOB | .metadata.annotations[\"helm.sh/hook\"]" pre-delete
 expect "Job pods do not match the DaemonSet selector" host.yaml \
