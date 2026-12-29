@@ -196,7 +196,9 @@ pub fn pack_v3(
             format!("--append-in-bootstrap {} has no file name", path.display())
         })?;
         if name == "image.boot" || name.ends_with(BLOB_META_SUFFIX) {
-            anyhow::bail!("--append-in-bootstrap {name}: a v3 image has a file of its own there");
+            anyhow::bail!(
+                "--append-in-bootstrap {name}: an image in the chunk-group format has a file of its own there"
+            );
         }
         append_entry(&mut builder, &format!("image/{name}"), &bytes, 0o444, name)?;
     }

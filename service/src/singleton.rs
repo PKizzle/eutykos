@@ -207,6 +207,18 @@ impl ServiceController {
         }
     }
 
+    /// Warm every fanotify handler's caches with the files at `paths`, in the order given,
+    /// on a thread its `stop_workers` joins. For a fresh start only: a restored or healed
+    /// handler serves containers that already read what they need.
+    pub fn warm_up_fanotify(&self, paths: &[String]) {
+        for (image_id, fanotify) in self.fanotify.lock().unwrap().iter() {
+            match fanotify.spawn_warm_up(paths.to_vec()) {
+                Ok(warm_up) => fanotify.add_workers([warm_up]),
+                Err(e) => warn!("fanotify: cannot start the warm-up for {image_id}: {e}"),
+            }
+        }
+    }
+
     /// Rebuild a fanotify handler from a fanotify group fd preserved across a hot upgrade.
     ///
     /// The marks and EROFS mount survived the daemon swap (the fd kept the group alive), so this
@@ -234,6 +246,8 @@ impl ServiceController {
         )?);
 
         self.spawn_fanotify_workers(image_id, &fanotify);
+        // With workers answering the inherited queue, so a held registry lock stalls no reader.
+        fanotify.enter_live_mount();
         self.spawn_fanotify_verifier(image_id, &fanotify);
 
         let mut handlers = self.fanotify.lock().unwrap();
@@ -534,8 +548,8 @@ impl NydusDaemon for ServiceController {
     /// teardown path does anyway (snapshot removed → instance stopped → cache reclaimed).
     ///
     /// Invalidating the cache of a *live* blob is a different operation with different
-    /// correctness requirements — see [`FanotifyHandler::invalidate`], which must revoke the
-    /// chunk map before discarding bytes. It is deliberately not reachable from here.
+    /// correctness requirements — see [`FanotifyHandler::spawn_verifier`], which must revoke a
+    /// chunk's ready bit before discarding its bytes. It is deliberately not reachable from here.
     #[cfg(target_os = "linux")]
     fn delete_blob(&self, blob_id: String) -> Result<()> {
         {

@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, bail};
+use registry_client::types::{MEDIA_TYPE_DOCKER_CONFIG, MEDIA_TYPE_OCI_CONFIG};
 use registry_client::{
     Descriptor, FetchedManifest, ImageReference, Index, RegistryClient, RegistryClientOptions,
 };
@@ -110,15 +111,22 @@ pub fn parse_platform_list(value: &str) -> Result<Vec<String>> {
 }
 
 /// Whether an index entry holds no image of its own: an artifact (anything
-/// with an `artifactType` other than a nydus manifest, e.g. a SOCI index) or a
+/// with an `artifactType` other than an image's, e.g. a SOCI index) or a
 /// buildkit SBOM/provenance attestation. buildkit marks attestations with the
 /// `vnd.docker.reference.type` annotation and tags them `unknown/unknown`
 /// (their layers are `application/vnd.in-toto+json`, not tars);
-/// `docker.io/library/busybox` carries them.
+/// `docker.io/library/busybox` carries them. The OCI spec lets an index entry
+/// repeat its config's media type as `artifactType`, so an image's own (apko
+/// writes it, e.g. for `cgr.dev/chainguard/busybox`) does not make an artifact.
 pub fn is_non_image_entry(desc: &Descriptor) -> bool {
+    let image_types = [
+        registry_client::NYDUS_MANIFEST_ARTIFACT_TYPE,
+        MEDIA_TYPE_OCI_CONFIG,
+        MEDIA_TYPE_DOCKER_CONFIG,
+    ];
     desc.artifact_type
         .as_deref()
-        .is_some_and(|t| t != registry_client::NYDUS_MANIFEST_ARTIFACT_TYPE)
+        .is_some_and(|t| !image_types.contains(&t))
         || desc
             .annotations
             .as_ref()
@@ -750,6 +758,19 @@ pub(crate) mod tests {
             select_platform(&index, "linux/amd64").unwrap().digest,
             "sha256:amd"
         );
+    }
+
+    /// An entry whose `artifactType` repeats the image config's media type is an image.
+    #[test]
+    fn select_platform_takes_an_image_with_its_config_as_artifact_type() {
+        let mut image = platform_desc("linux", "amd64", None, "sha256:amd");
+        image.artifact_type = Some(MEDIA_TYPE_OCI_CONFIG.to_string());
+        let index = index_of(vec![image]);
+        assert_eq!(
+            select_platform(&index, "linux/amd64").unwrap().digest,
+            "sha256:amd"
+        );
+        assert_eq!(all_platform_selectors(&index), ["linux/amd64"]);
     }
 
     /// Even without nydus markers, one platform named twice converts once.

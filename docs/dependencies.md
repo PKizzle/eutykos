@@ -144,6 +144,9 @@ cuts a release that lets us switch to a version requirement.
     device is read like readiness, so the read reports ENODEV, and ECONNABORTED
     (a read racing the connection abort) is treated like ENODEV. Unpatched,
     both end the worker as a session failure (upstream b226095, 8ead687).
+- **Local only**: `FuseSession` checks its mountpoint with `stat(2)` instead of
+  `Path::is_dir`. On glibc the latter asks for the birth time, which the kernel
+  requests from the FUSE daemon, so a takeover of an existing mount hung there.
 - **Upstream PR/issue status**: filed,
   https://github.com/cloud-hypervisor/fuse-backend-rs/pull/376 (open).
 - **Drop trigger**: upstream releases the fix (PR #376) together with the

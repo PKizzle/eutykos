@@ -59,15 +59,15 @@ impl PrefetchProfileStore {
         validate_profile(profile)?;
         fs::create_dir_all(&self.root).with_context(|| {
             format!(
-                "failed to create prefetch profile directory {}",
+                "failed to create access profile directory {}",
                 self.root.display()
             )
         })?;
         let path = self.profile_path(&profile.image);
         let encoded =
-            serde_json::to_vec_pretty(profile).context("failed to encode prefetch profile")?;
+            serde_json::to_vec_pretty(profile).context("failed to encode access profile")?;
         fs::write(&path, encoded)
-            .with_context(|| format!("failed to persist prefetch profile {}", path.display()))?;
+            .with_context(|| format!("failed to persist access profile {}", path.display()))?;
         Ok(path)
     }
 
@@ -77,10 +77,7 @@ impl PrefetchProfileStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => {
                 return Err(e).with_context(|| {
-                    format!(
-                        "failed to read prefetch profile dir {}",
-                        self.root.display()
-                    )
+                    format!("failed to read access profile dir {}", self.root.display())
                 });
             }
         };
@@ -91,25 +88,32 @@ impl PrefetchProfileStore {
                 continue;
             }
             match fs::read(&path)
-                .with_context(|| format!("failed to read prefetch profile {}", path.display()))
+                .with_context(|| format!("failed to read access profile {}", path.display()))
                 .and_then(|bytes| {
                     serde_json::from_slice::<PrefetchProfile>(&bytes)
-                        .context("failed to decode prefetch profile")
+                        .context("failed to decode access profile")
                 }) {
                 Ok(profile) => {
                     if let Err(e) = validate_profile(&profile) {
-                        warn!(path = %path.display(), error = %e, "ignoring invalid prefetch profile");
+                        warn!(path = %path.display(), error = %e, "ignoring invalid access profile");
                         continue;
                     }
                     profiles.push(profile);
                 }
                 Err(e) => {
-                    warn!(path = %path.display(), error = %e, "ignoring unreadable prefetch profile")
+                    warn!(path = %path.display(), error = %e, "ignoring unreadable access profile")
                 }
             }
         }
         profiles.sort_by(|a, b| a.image.cmp(&b.image));
         Ok(profiles)
+    }
+
+    /// The valid profile stored for `image`, if any.
+    pub fn get(&self, image: &str) -> Option<PrefetchProfile> {
+        let bytes = fs::read(self.profile_path(image)).ok()?;
+        let profile: PrefetchProfile = serde_json::from_slice(&bytes).ok()?;
+        (profile.image == image && validate_profile(&profile).is_ok()).then_some(profile)
     }
 
     pub fn restore_runtime(&self) -> Result<usize> {
@@ -118,7 +122,7 @@ impl PrefetchProfileStore {
             .iter()
             .map(|profile| (profile.image.clone(), profile.prefetch_files()))
             .collect::<Vec<_>>();
-        set_runtime_prefetch(entries).context("failed to restore runtime prefetch profiles")
+        set_runtime_prefetch(entries).context("failed to restore runtime access profiles")
     }
 
     fn profile_path(&self, image: &str) -> PathBuf {
@@ -243,16 +247,16 @@ fn normalize_prefetch_path(path: &str) -> Option<String> {
 fn validate_profile(profile: &PrefetchProfile) -> Result<()> {
     if profile.version != PREFETCH_PROFILE_VERSION {
         bail!(
-            "unsupported prefetch profile version {}; expected {}",
+            "unsupported access profile version {}; expected {}",
             profile.version,
             PREFETCH_PROFILE_VERSION
         );
     }
     if profile.image.trim().is_empty() {
-        bail!("prefetch profile image must be non-empty");
+        bail!("access profile image must be non-empty");
     }
     if profile.prefetch_files().is_empty() {
-        bail!("prefetch profile must contain at least one absolute path");
+        bail!("access profile must contain at least one absolute path");
     }
     Ok(())
 }

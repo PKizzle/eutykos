@@ -70,7 +70,7 @@ pub fn build_layer(
         ConversionType::TarToRafs | ConversionType::TargzToRafs => {
             crate::tarball::build_v3_tree(ctx, &mut data)?
         }
-        other => bail!("the v3 format has no conversion type `{other}`"),
+        other => bail!("the chunk-group format has no conversion type `{other}`"),
     };
     let (mut out, digest, bootstrap) = write_layer(&tree, data, standalone.is_some())?;
     let id = hex::encode(digest);

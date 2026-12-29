@@ -42,7 +42,7 @@ pub enum V6LayoutError {
     )]
     MisalignedChunk { offset: u64, block_size: u64 },
     /// Chunks address their blob by a `u8` device index, so the device table is capped.
-    #[error("{count} data blobs exceed the RAFS v6 limit of {max}")]
+    #[error("{count} data blobs exceed the RAFS limit of {max}")]
     TooManyBlobs { count: usize, max: usize },
     /// A dirent's name offset is relative to its directory block and must stay inside it.
     #[error("dirent name offset {offset} is outside its {block_size}-byte directory block")]

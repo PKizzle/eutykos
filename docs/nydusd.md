@@ -1,6 +1,6 @@
 # Nydusd
 
-> **NOTE (2026-07):** this document predates the v3 single-binary snapshotter
+> **NOTE (2026-07):** this document predates the single-binary snapshotter
 > (`containerd-nydus`), which links nydus-service in-process and never spawns a
 > standalone `nydusd`. It remains accurate for standalone `nydusd` usage and as
 > historical design context. For the snapshotter, see [ARCHITECTURE.md](../ARCHITECTURE.md)
@@ -117,7 +117,7 @@ We are working on enabling cloud-hypervisor support for nydus.
 
 ### Run With UFFD Block Device
 
-For Kata/pmem-style VM handoff, `nydusd` can expose a RAFS v6 image as a block-addressed image through `userfaultfd` when built with the `block-uffd` feature:
+For Kata/pmem-style VM handoff, `nydusd` can expose a RAFS (RAFS v6) image as a block-addressed image through `userfaultfd` when built with the `block-uffd` feature:
 
 ```shell
 sudo nydusd uffd \

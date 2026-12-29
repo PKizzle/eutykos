@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       # Ubuntu mainline builds: 6.18.y is the supported floor, 7.3.y the stable line nodes run
-      # (7.3.0–7.3.4 carry the partial-folio bug), 7.4-rc the newest.
+      # (7.3.0–7.3.4 carry the partial-folio bug), 7.4 the newest.
       # 6.18.66 and 7.3.7 are the first with the fanotify range-record and concurrent-mark fixes.
       # The EROFS partial-folio fix (52dceb88082b) reached 7.3.y in 7.3.5; 7.3.1 stays as the
       # affected kernel, so the page padding is tested against the real bug. `erofs_folio` is the
@@ -68,13 +68,13 @@ jobs:
       # the one kernel that also runs the nydus-service tests under AddressSanitizer.
       matrix:
         include:
-        - kernel: 6.18.68
+        - kernel: 6.18.71
           erofs_folio: unaffected
-          image_deb: linux-image-unsigned-6.18.68-061868-generic_6.18.68-061868.202612141042_amd64.deb
-          modules_deb: linux-modules-6.18.68-061868-generic_6.18.68-061868.202612141042_amd64.deb
+          image_deb: linux-image-unsigned-6.18.71-061871-generic_6.18.71-061871.202612231524_amd64.deb
+          modules_deb: linux-modules-6.18.71-061871-generic_6.18.71-061871.202612231524_amd64.deb
           sha256: |
-            857a4f6382d9b742e79701e2bcd2431ccb64486402e03ffde271ac8f8498be09  linux-image-unsigned-6.18.68-061868-generic_6.18.68-061868.202612141042_amd64.deb
-            d4e62f2849b5af0f16e03410510c99d6fd4e68c063adf8e8db6bf07da396b048  linux-modules-6.18.68-061868-generic_6.18.68-061868.202612141042_amd64.deb
+            80dccb96eac97bc75f6c2145e4a05467b62329e7a2a9e986c0c7a7842542c2ef  linux-image-unsigned-6.18.71-061871-generic_6.18.71-061871.202612231524_amd64.deb
+            2ad331b74807ee21361c022d3022b17d9eb3c027565382dfc15eb62b360f32c4  linux-modules-6.18.71-061871-generic_6.18.71-061871.202612231524_amd64.deb
         - kernel: 7.3.1
           erofs_folio: affected
           image_deb: linux-image-unsigned-7.3.1-070301-generic_7.3.1-070301.202610301300_amd64.deb
@@ -82,27 +82,35 @@ jobs:
           sha256: |
             93c7c059e51cd81d7aa817f0cb0d2a7e94c5b04642a8e20de8b4ab4628b6a357  linux-image-unsigned-7.3.1-070301-generic_7.3.1-070301.202610301300_amd64.deb
             7f9a44175036fd63b01ec317ccace29e184261a794d39046902439458fb18c2f  linux-modules-7.3.1-070301-generic_7.3.1-070301.202610301300_amd64.deb
-        - kernel: 7.3.10
+        - kernel: 7.3.11
           erofs_folio: unaffected
           asan: true
-          image_deb: linux-image-unsigned-7.3.10-070310-generic_7.3.10-070310.202612191443_amd64.deb
-          modules_deb: linux-modules-7.3.10-070310-generic_7.3.10-070310.202612191443_amd64.deb
+          image_deb: linux-image-unsigned-7.3.11-070311-generic_7.3.11-070311.202612231131_amd64.deb
+          modules_deb: linux-modules-7.3.11-070311-generic_7.3.11-070311.202612231131_amd64.deb
           sha256: |
-            146821c42b979970542cbff2f028573c7b24edcfd9061ce8fa8967d41427965f  linux-image-unsigned-7.3.10-070310-generic_7.3.10-070310.202612191443_amd64.deb
-            6ab64d456d96e122acc6602805aa38c7858bd34aa7c4d7cf78bfee86c8385856  linux-modules-7.3.10-070310-generic_7.3.10-070310.202612191443_amd64.deb
-        - kernel: 7.4-rc7
+            7e9125e362464a9a19a7b6c432a6bd529611bd619ddc7ebeaf6fda753c1ff6a3  linux-image-unsigned-7.3.11-070311-generic_7.3.11-070311.202612231131_amd64.deb
+            677d17751fb69bcf94d199048ad43b3394c5505b4161ab452134d428fe883410  linux-modules-7.3.11-070311-generic_7.3.11-070311.202612231131_amd64.deb
+        - kernel: "7.4"
           erofs_folio: unaffected
-          image_deb: linux-image-unsigned-7.4.0-070400rc7-generic_7.4.0-070400rc7.202612132234_amd64.deb
-          modules_deb: linux-modules-7.4.0-070400rc7-generic_7.4.0-070400rc7.202612132234_amd64.deb
+          image_deb: linux-image-unsigned-7.4.0-070400-generic_7.4.0-070400.202612202132_amd64.deb
+          modules_deb: linux-modules-7.4.0-070400-generic_7.4.0-070400.202612202132_amd64.deb
           sha256: |
-            c5029f712a840284c684f1ab5498e6c7ec5f7942df5e7ab353145e634c87c14a  linux-image-unsigned-7.4.0-070400rc7-generic_7.4.0-070400rc7.202612132234_amd64.deb
-            8b7360b53eddbd6f51d5c121e531fa48196aa6aa6042267343b2f423bfe4e629  linux-modules-7.4.0-070400rc7-generic_7.4.0-070400rc7.202612132234_amd64.deb
+            a1a2830f406fec766c0bd1dc5c90926b35a8b2cd4b3b695df97513d6b8313c0e  linux-image-unsigned-7.4.0-070400-generic_7.4.0-070400.202612202132_amd64.deb
+            1812f0cf1f50c5dc07be712b5910b21df1011cf3661de03302be5b91e85d68ab  linux-modules-7.4.0-070400-generic_7.4.0-070400.202612202132_amd64.deb
     env:
       KERNEL_URL: https://kernel.ubuntu.com/mainline/v${{ matrix.kernel }}/amd64
       KERNEL_IMAGE_DEB: ${{ matrix.image_deb }}
       KERNEL_MODULES_DEB: ${{ matrix.modules_deb }}
       KERNEL_SHA256: ${{ matrix.sha256 }}
       EROFS_FOLIO: ${{ matrix.erofs_folio }}
+      # Every VM step has two limits: hang-timeout.sh in the guest dumps the stuck tasks, and
+      # vm-run.sh on the host covers a guest that cannot. From the durations of about 700 jobs: the
+      # self-test and ASan steps take up to 10s, plus 60s in the few runs that stalled and went on,
+      # hence 120s and, with the 60s a dump may take, 200s on the host. The suites (300s each, see
+      # run-all.sh) take up to 401s together, so 900s fits one hang. The containerd test takes up to
+      # 67s and its longest own limit is 300s: 480s and 600s. The job limit fits one hang per step
+      # even after the slowest build seen (22 min).
+      HANG_TIMEOUT: ${{ github.workspace }}/misc/fanotify/hang-timeout.sh
     steps:
     - name: Checkout
       uses: actions/checkout@v6
@@ -153,6 +161,9 @@ jobs:
         CONFIG=$(ls root/boot/config-*)
         grep -E '^CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y|^CONFIG_EROFS_FS=' "$CONFIG"
         grep -q '^CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y' "$CONFIG"
+        # The PSI trigger test below needs PSI built in and on by default.
+        grep -q '^CONFIG_PSI=y' "$CONFIG"
+        ! grep -q '^CONFIG_PSI_DEFAULT_DISABLED=y' "$CONFIG"
         echo "VMLINUZ=$(ls "$K"/root/boot/vmlinuz-*)" >> "$GITHUB_ENV"
     - name: EROFS partial-folio self-test in the VM
       run: |
@@ -160,14 +171,42 @@ jobs:
         bash misc/erofs-folio/demo-image.sh "$D/demo.erofs" 512 4096
         # The VMs get no --rwdir: vng serves it over 9p, which can stall an image or log on it for
         # minutes. The guest keeps those in /var/tmp, a tmpfs, and reports on stdout.
-        vng --run "$VMLINUZ" --user root --cpus 2 --memory 1G --exec "
-          set -e
-          modprobe erofs
-          truncate -s 64M /var/tmp/ext4.img; mkfs.ext4 -q -F /var/tmp/ext4.img
-          mkdir -p /var/tmp/folio && mount -o loop /var/tmp/ext4.img /var/tmp/folio
-          '$GITHUB_WORKSPACE/target/release/examples/erofs_folio_probe' /var/tmp/folio '$D/demo.erofs' || true
-        " | tee "$D/probe.log"
+        cat > "$D/guest.sh" <<EOF
+        set -e
+        echo "guest up, kernel \$(uname -r)"
+        modprobe erofs
+        truncate -s 64M /var/tmp/ext4.img; mkfs.ext4 -q -F /var/tmp/ext4.img
+        mkdir -p /var/tmp/folio && mount -o loop /var/tmp/ext4.img /var/tmp/folio
+        '$GITHUB_WORKSPACE/target/release/examples/erofs_folio_probe' /var/tmp/folio '$D/demo.erofs' || true
+        EOF
+        misc/fanotify/vm-run.sh 200 --cpus 2 --memory 1G --exec "bash $HANG_TIMEOUT 120 bash $D/guest.sh" \
+          | tee "$D/probe.log"
         bash misc/erofs-folio/expect.sh "$D/probe.log" "$EROFS_FOLIO" image
+    # The memory pressure watch's real-kernel test, ignored elsewhere (it needs root, PSI and a
+    # cgroup v2 it may write a trigger into). memory.high far below what the child allocates makes
+    # the kernel throttle it, which PSI counts as a memory stall; memory.max keeps the guest alive.
+    - name: PSI trigger test in the VM
+      if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
+      run: |
+        D="$RUNNER_TEMP/psi"; mkdir -p "$D"
+        cat > "$D/guest.sh" <<EOF
+        set -e
+        test -r /proc/pressure/memory || { echo 'PSI is off in the guest'; exit 1; }
+        grep -q ' /sys/fs/cgroup cgroup2 ' /proc/mounts || mount -t cgroup2 none /sys/fs/cgroup
+        echo +memory > /sys/fs/cgroup/cgroup.subtree_control
+        mkdir /sys/fs/cgroup/psi-test
+        echo 16M > /sys/fs/cgroup/psi-test/memory.high
+        echo 256M > /sys/fs/cgroup/psi-test/memory.max
+        test -e /sys/fs/cgroup/psi-test/memory.pressure
+        NYDUS_TEST_PRESSURE_CGROUP=/sys/fs/cgroup/psi-test '$SNAPSHOTTER_TEST_BIN' --ignored --exact \\
+          memory_pressure::tests::a_psi_trigger_fires_under_memory_pressure > '$D/test.log' 2>&1 \\
+          && echo 'exit status 0' >> '$D/test.log' || echo "exit status \$?" >> '$D/test.log'
+        EOF
+        vng --run "$VMLINUZ" --user root --cpus 2 --memory 1G --rwdir "$RUNNER_TEMP" --exec "bash $D/guest.sh"
+        cat "$D/test.log"
+        # Exactly one test ran and passed: a filter that matches nothing also exits 0.
+        grep -qE '^test result: ok\. 1 passed; 0 failed' "$D/test.log" || { echo "::error::the PSI trigger test failed or did not run"; exit 1; }
+        grep -qx 'exit status 0' "$D/test.log"
     - name: Run misc/fanotify in the VM
       if: ${{ !cancelled() && steps.fetch.outcome == 'success' }}
       run: |
@@ -196,7 +235,7 @@ jobs:
         bash misc/fanotify/run-all.sh
         EOF
         cat "$RUNNER_TEMP/guest.sh"
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $RUNNER_TEMP/guest.sh"
+        misc/fanotify/vm-run.sh 900 --cpus 4 --memory 6G --exec "bash $RUNNER_TEMP/guest.sh"
     # The production path through containerd: Prepare -> in-process fanotify daemon -> container
     # reads, and the auto-accel lifecycle (misc/fanotify/containerd-e2e.sh), on the 7.3.y LTS
     # kernel. The guest has neither docker nor network, so docker stages the registry storage and
@@ -206,7 +245,7 @@ jobs:
       id: e2e-build
       if: ${{ !cancelled() && startsWith(matrix.kernel, '7.3.') && matrix.erofs_folio == 'unaffected' }}
       env:
-        CONTAINERD_VERSION: 2.3.8
+        CONTAINERD_VERSION: 2.3.9
         NERDCTL_VERSION: 1.7.6
       run: |
         cargo build --release -p nydus-snapshotter --bin containerd-nydus
@@ -241,7 +280,7 @@ jobs:
         cp -R '$E/registry' /var/tmp/registry
         BIN_DIR='$E/bin' REGISTRY_DIR=/var/tmp/registry IMG=/var/tmp/containerd.img bash misc/fanotify/containerd-e2e.sh
         EOF
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $E/guest.sh" \
+        misc/fanotify/vm-run.sh 600 --cpus 4 --memory 6G --exec "bash $HANG_TIMEOUT 480 bash $E/guest.sh" \
           | tee "$E/vm.log"
         grep -qx '==== CONTAINERD E2E: PASS ====' "$E/vm.log"
     # The sanitizer jobs have no >= 6.14 kernel, so the nydus-service tests that need one (the
@@ -284,7 +323,7 @@ jobs:
           '$ASAN_SERVICE_TEST_BIN' --include-ignored --skip block_nbd:: --test-threads=4 --nocapture 2>&1
         echo "exit status \$?"
         EOF
-        vng --run "$VMLINUZ" --user root --cpus 4 --memory 6G --exec "bash $D/guest.sh" | tee "$D/test.log"
+        misc/fanotify/vm-run.sh 200 --cpus 4 --memory 6G --exec "bash $HANG_TIMEOUT 120 bash $D/guest.sh" | tee "$D/test.log"
         # The kernel-fixture tests are ignored outside this VM, hence --include-ignored (the NBD
         # test needs a module the guest lacks), and --nocapture, without which libtest hides a
         # passing test's SKIP line. ASan exits non-zero on a report; the greps also catch one a
@@ -323,39 +362,39 @@ jobs:
         - kernel: 7.3.1
           erofs_folio: affected
           block_size: 4096
-          tests: dead-chunk-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
+          tests: dead-chunk-test disarm-safety-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
           image_deb: linux-image-unsigned-7.3.1-070301-generic-64k_7.3.1-070301.202610301300_arm64.deb
           modules_deb: linux-modules-7.3.1-070301-generic-64k_7.3.1-070301.202610301300_arm64.deb
           sha256: |
             be9788ec21f71180cd139860e5c96afc34ba0c157b7d6381c661683aba24e702  linux-image-unsigned-7.3.1-070301-generic-64k_7.3.1-070301.202610301300_arm64.deb
             0620b23fccb968d6276ef49ca276af2dd3c86a6278fdf603dab587763538647d  linux-modules-7.3.1-070301-generic-64k_7.3.1-070301.202610301300_arm64.deb
-        - kernel: 7.4-rc7
+        - kernel: "7.4"
           erofs_folio: unaffected
           block_size: 4096
-          tests: dead-chunk-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
-          image_deb: linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-          modules_deb: linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
+          tests: dead-chunk-test disarm-safety-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
+          image_deb: linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+          modules_deb: linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
           sha256: |
-            f15fe6a55032e00f61f7537c2dadfcdace36b3c7a070acd63f0a562819808058  linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-            d6cd34014da2b859e793ff70f7c48e96e59344b6da96af51d55e49b2e23e68c0  linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-        - kernel: 7.4-rc7
+            29e16bb22ab90225371f04381acaf6392dc5b3f9a5c9ece8bc2d7e37e85ed697  linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+            8d120eb44da2d805c9b4f0354d9eba5ff36a0535de37e717c780d7ebdc905039  linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+        - kernel: "7.4"
           erofs_folio: unaffected
           block_size: 16384
           tests: runtime-test zran-multilayer-test export-block-test
-          image_deb: linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-          modules_deb: linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
+          image_deb: linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+          modules_deb: linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
           sha256: |
-            f15fe6a55032e00f61f7537c2dadfcdace36b3c7a070acd63f0a562819808058  linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-            d6cd34014da2b859e793ff70f7c48e96e59344b6da96af51d55e49b2e23e68c0  linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-        - kernel: 7.4-rc7
+            29e16bb22ab90225371f04381acaf6392dc5b3f9a5c9ece8bc2d7e37e85ed697  linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+            8d120eb44da2d805c9b4f0354d9eba5ff36a0535de37e717c780d7ebdc905039  linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+        - kernel: "7.4"
           erofs_folio: unaffected
           block_size: 65536
           tests: runtime-test zran-multilayer-test export-block-test
-          image_deb: linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-          modules_deb: linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
+          image_deb: linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+          modules_deb: linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
           sha256: |
-            f15fe6a55032e00f61f7537c2dadfcdace36b3c7a070acd63f0a562819808058  linux-image-unsigned-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
-            d6cd34014da2b859e793ff70f7c48e96e59344b6da96af51d55e49b2e23e68c0  linux-modules-7.4.0-070400rc7-generic-64k_7.4.0-070400rc7.202612132234_arm64.deb
+            29e16bb22ab90225371f04381acaf6392dc5b3f9a5c9ece8bc2d7e37e85ed697  linux-image-unsigned-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
+            8d120eb44da2d805c9b4f0354d9eba5ff36a0535de37e717c780d7ebdc905039  linux-modules-7.4.0-070400-generic-64k_7.4.0-070400.202612202132_arm64.deb
         # `rpi_release`: the release of this repository holding the Pi 5 kernel's Image.gz (the
         # firmware's kernel_2712.img), its config and modules.tar (erofs.ko, signed by the build).
         - kernel: rpi-7.4.0-rc7
@@ -364,7 +403,7 @@ jobs:
           cpu_part: "0xd0b"
           erofs_folio: unaffected
           block_size: 4096
-          tests: &rpi_tests dead-chunk-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
+          tests: &rpi_tests dead-chunk-test corrupt-data-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
           rpi_release: &rpi_release ci-kernel-rpi-7.4.0-rc7-v8-16k
           sha256: &rpi_sha256 |
             21be3cff513b7c9140192845e5a71bdfdfcb30ac79d70ac26334807aca4635bd  Image.gz
@@ -411,7 +450,7 @@ jobs:
         cargo build --locked --release -p nydus-service --example erofs_folio_probe --target aarch64-unknown-linux-musl
         cargo build --locked --release --bin nydusd --bin nydus-image --target aarch64-unknown-linux-musl
         musl-gcc -static -O2 -o "$RUNNER_TEMP/mmap-cat" misc/fanotify/mmap-cat.c
-    - name: Build the static test binaries borrow-test runs
+    - name: Build the static test binaries borrow-test and corrupt-data-test run
       run: |
         for crate in storage service snapshotter; do
           BIN=$(CARGO_PROFILE_RELEASE_STRIP=true cargo test --locked --release -p "nydus-$crate" --lib --no-run \
@@ -450,5 +489,5 @@ jobs:
         EXPECT_PAGE_SIZE="$PAGE_SIZE_K" QEMU_CPU="${{ matrix.qemu_cpu }}" EXPECT_CPU_PART="${{ matrix.cpu_part }}" QEMU_TIMEOUT=2400 \
         FANOTIFY_TESTS="${{ matrix.tests }}" BLOCK_SIZE=${{ matrix.block_size }} \
         NYDUSD=$R/nydusd NYDUS_IMAGE=$R/nydus-image BASH_STATIC=/bin/bash-static MMAP_CAT="$RUNNER_TEMP/mmap-cat" \
-        HOST_TOOLS="strace mkfs.ext4 dd timeout" \
+        HOST_TOOLS="strace mkfs.ext4 dd timeout pkill" \
           bash misc/erofs-folio/qemu-test.sh

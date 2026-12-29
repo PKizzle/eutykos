@@ -162,7 +162,7 @@ impl Rafs {
             .map_err(|e| RafsError::FillSuperBlock(e.into()))?;
         if sb.meta.is_v5() {
             warn!(
-                "RAFS v5 is deprecated and Eutykos 4.0.0 will only convert it, not run it; convert \
+                "legacy RAFS (RAFS v5) is deprecated and Eutykos 4.0.0 will only convert it, not run it; convert \
                  the image with `nydusify convert --source <image> --target <new tag>` \
                  (bootstrap {})",
                 metadata_path.display()
@@ -213,13 +213,13 @@ impl Rafs {
         if rafs.metadata().is_v6() {
             if cache_cfg.cache_type != "blobcache" && cache_cfg.cache_type != "filecache" {
                 return Err(RafsError::Configure(
-                    "Rafs v6 must have local blobcache configured".to_string(),
+                    "RAFS (RAFS v6) must have local blobcache configured".to_string(),
                 ));
             }
 
             if rafs_cfg.validate {
                 return Err(RafsError::Configure(
-                    "Rafs v6 doesn't support integrity validation yet".to_string(),
+                    "RAFS (RAFS v6) doesn't support integrity validation yet".to_string(),
                 ));
             }
         }
@@ -840,7 +840,7 @@ impl FileSystem for Rafs {
                     )?;
                     let new_cnt = io_vecs.iter().fold(0, |s, d| s + d.len());
                     trace!(
-                        "amplify RAFS v5 read from {} to {} chunks",
+                        "amplify legacy RAFS read from {} to {} chunks",
                         orig_cnt, new_cnt
                     );
                 }

@@ -15,7 +15,7 @@ Eutykos supports macOS as a **build host** (producing RAFS images) and as a **ru
 
 | Binary | macOS support | Notes |
 |--------|---------------|-------|
-| `nydus-image` | ✅ since v2.4.4 | Build RAFS v5/v6 bootstraps from directories, tar files, or OCI images. The `--block-size` flag supports cross-architecture targets (4 KiB / 16 KiB / 64 KiB). macOS extended attributes (`com.apple.*`) are silently skipped. |
+| `nydus-image` | ✅ since v2.4.4 | Build RAFS (RAFS v6) bootstraps from directories, tar files, or OCI images. The `--block-size` flag supports cross-architecture targets (4 KiB / 16 KiB / 64 KiB). macOS extended attributes (`com.apple.*`) are silently skipped. |
 | `nydusd` (fusedev) | ✅ since v2.x | Mounts RAFS images as a regular directory via macFUSE. The passthrough filesystem mode is **not** supported (uses Linux-specific syscalls). |
 | `nydusd` (fanotify) | ❌ | Linux kernel ≥ 6.14 required. |
 | `nydusd` (EROFS direct) | ❌ | EROFS is a Linux kernel filesystem. |

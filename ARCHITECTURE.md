@@ -5,11 +5,13 @@
 
 ## Overview
 
-Eutykos is a fork of [Nydus](https://github.com/dragonflyoss/nydus). It is a high-performance container image service that implements a content-addressable filesystem on the RAFS format. It enhances the OCI image specification with on-demand loading, chunk-level deduplication, and improved container startup performance.
+Eutykos is a fork of [Nydus](https://github.com/dragonflyoss/nydus). It is a high-performance container image service that implements a content-addressable filesystem on the RAFS format (RAFS v6), and still runs images in legacy RAFS (RAFS v5) through FUSE. It enhances the OCI image specification with on-demand loading, chunk-level deduplication, and improved container startup performance.
 
 Starting with v3.0, the **containerd remote snapshotter** (formerly a separate Go project at `containerd/nydus-snapshotter`) has been rewritten in Rust and merged into this repository as the `snapshotter/` crate. The snapshotter and nydusd daemon now ship as a **single binary** (`containerd-nydus`), with nydus-service linked in-process rather than spawned as a child process.
 
 > To run it on a stock containerd host, see [docs/quickstart-containerd.md](./docs/quickstart-containerd.md).
+>
+> Terms are defined in [CONTEXT.md](./CONTEXT.md).
 
 ## Component Diagram
 
@@ -26,21 +28,21 @@ Starting with v3.0, the **containerd remote snapshotter** (formerly a separate G
 │  ┌─────────▼──────────┐   ┌────────────────────────────────────────┐ │
 │  │  Snapshot Engine   │   │   nydus-service (linked library)       │ │
 │  │  (overlayfs / blk) │   │  ┌────────────┐  ┌──────────────────┐  │ │
-│  │  + fjall metadata  │   │  │  fusedev   │  │ fanotify backend │  │ │
+│  │  + fjall metadata  │   │  │  fusedev   │  │ fanotify driver  │  │ │
 │  └─────────┬──────────┘   │  │  (fallback)│  │ (default ≥6.14)  │  │ │
 │            │              │  └────────────┘  └──────────────────┘  │ │
 │            ▼              │  blob_cache, block_device, singleton   │ │
 │  ┌────────────────────┐   └────────────────────────────────────────┘ │
-│  │ Backend Negotiator │  picks fanotify → fusedev → blockdev path    │
+│  │ Driver Negotiator  │  picks fanotify → fusedev → blockdev path    │
 │  └────────────────────┘  via runtime capability probe                │
 │                                                                      │
 │  ┌────────────────────────────────────────────────────────────────┐  │
 │  │ Pluggable image sources: referrer · encryption · OCI blockdev  │  │
 │  └────────────────────────────────────────────────────────────────┘  │
 │                                                                      │
-│  Sidecar NRI plugins (optional, separate small binaries):            │
+│  NRI plugins (optional, separate small binaries):                    │
 │   - nydus-optimizer (record access traces)                           │
-│   - nydus-prefetch  (replay traces)                                  │
+│   - nydus-prefetchfiles (forward prefetch annotations)               │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -50,7 +52,7 @@ Starting with v3.0, the **containerd remote snapshotter** (formerly a separate G
 
 The snapshotter links `nydus-service` as a library crate. `FsService`, `FanotifyHandler`, `FuseServer`, and `BlockDevice` are driven directly via Rust APIs — no `os/exec`, no PID tracking, no apisock juggling, no supervisor races. This eliminates the entire `pkg/daemon/command` shim from the Go snapshotter.
 
-### 2. Backend Negotiator with Automatic Fallback
+### 2. Driver Negotiator with Automatic Fallback
 
 At startup, the **capability probe** (`snapshotter/src/probe/`) checks:
 - Kernel version (fanotify requires ≥ 6.14)
@@ -181,8 +183,8 @@ trust their peers' sidecars.
 
 **Peer-mirror self-check.** When peer_mirror is enabled, `PeerMirrorSelfCheck`
 (`snapshotter/src/peer_mirror_selfcheck.rs`) periodically probes the *local* mirror endpoint for a
-digest already known to be in the *local* content store. A miss (404) means the node's embedded
-registry mirror is not advertising local content — the silent-failure class that caused the
+digest already known to be in the *local* content store. A miss (404) means the node's
+peer mirror is not advertising local content — the silent-failure class that caused the
 `registries.yaml` typo incident — and is surfaced two ways: a loud, actionable log naming the
 concrete causes (mirror config typo, node/etcd health) and the `snapshotter_peer_mirror_selfcheck_ok`
 Prometheus gauge (0/1), so it is diagnosable and alertable instead of silently degrading to
@@ -195,11 +197,12 @@ flag > env var > TOML field > default). A Helm chart exposes `profile` and `peer
 ### 7. Node-Local Acceleration (transparent, no tag change)
 
 Standard OCI images are accelerated **on the node**, with no registry artifact and no tag change.
-A gzip layer's OCI digest is exactly the nydus zran data-blob id and the containerd content-store
-key, so the snapshotter converts the already-present gzip layers in place
+The file data stays in the original layers (original-layer data, zran). The OCI digest of a layer
+(gzip, zstd or uncompressed tar) is exactly the nydus data-blob id and the containerd content-store
+key, so the snapshotter converts the already-present layers in place
 (`snapshotter/src/local_accel.rs`: `nydus-image create --type targz-ref` per layer + `merge`),
-producing only a merged bootstrap and tiny per-layer zran index blobs. The result is served through
-the fanotify path with a `localfs` backend over the content store — gzip ranges are decompressed
+producing only a merged bootstrap and tiny per-layer zran indexes. The result is served through
+the fanotify path with a `localfs` backend over the content store — compressed ranges are decoded
 lazily into the cache, so the container starts before the image is fully materialised. The win is
 against containerd's full-layer *extraction*, not download (spegel already makes download P2P-fast).
 The alternative referrer/tag-suffix approach was rejected: it changes the tag and the snapshotter
@@ -226,7 +229,7 @@ all of these hold (`snapshotter/src/source/trust.rs`):
   **cosign key-based signature** of the referrer manifest: the `sha256-<manifest-hex>.sig` tag, a
   simple-signing payload whose `critical.image.docker-manifest-digest` is the referrer manifest
   digest, signed in the `dev.cosignproject.cosign/signature` layer annotation;
-- every blob in the bootstrap's blob table (and every zran index blob) is listed in the signed
+- every blob in the bootstrap's blob table (and every zran index) is listed in the signed
   manifest.
 
 cosign's OCI 1.1 referrer / sigstore-bundle storage, keyless (Fulcio/Rekor) and notation
@@ -262,7 +265,7 @@ consults referrers. The push side of the loop is the Rust `nydusify convert --wi
 "In Scope (v1.0): Rust nydusify converter" below), followed by `cosign sign --key` on the
 referrer manifest digest.
 
-### 9. Auto-Accel Timing (Two-Stage Conversion)
+### 9. Auto-Accel Timing (Base Conversion and End of Recording)
 
 Node-local acceleration (Decision 7) never delays the pod that triggers it, and the window during
 which peers see `NotFound` (and fall back to a plain, full-layer overlay pull) is bounded to
@@ -273,7 +276,7 @@ roughly one conversion, not one conversion *plus* a settle timer:
    immediately. The only auto-accel action is a non-blocking access-tracer attach
    (`AccessTracer::attach`). Nothing here blocks pod start.
 2. **Base conversion, enqueued immediately** (`AutoZranStage::Base`): the same `prepare` call
-   enqueues a base conversion job with an *empty* prefetch list (channel push only). A background
+   enqueues a base conversion job (channel push only). A background
    worker thread (nice-19 / idle `SchedClass`, `snapshotter/src/auto_zran.rs`) runs
    `nydus-image create --type targz-ref` + `merge` with no access profile — `local_accel::convert`
    produces a fully servable artifact.
@@ -282,17 +285,18 @@ roughly one conversion, not one conversion *plus* a settle timer:
    conversion's duration alone, not conversion + tracer settle.
 3. **Access tracing continues in parallel**: the fanotify `FAN_CLASS_NOTIF` tracer
    (`snapshotter/src/access_tracer.rs`) records first-access file order for the running container
-   (order-preserving, `settle_idle` / `settle_max` bounded). A second source — the NRI optimizer
-   plugin (`snapshotter/src/nri.rs`) — posts profiles to the sysctl API directly and force-settles
-   on `StopContainer`.
-4. **Optimize stage on settle** (`AutoZranStage::Optimize`): once the tracer (or NRI) settles,
-   the job ends the capture. The base sidecar is final: `nydus-image optimize` packs a prefetch
+   (order-preserving, `settle_idle` / `settle_max` bounded). The tracer marks the image's lower
+   directories, which container reads do not pass through; with the NRI optimizer plugin
+   ([docs/nri-plugins.md](docs/nri-plugins.md)) it also marks the container's root mount before
+   the container's command runs, and settles on `StopContainer`.
+4. **End of recording on settle** (`AutoZranStage::Optimize`; despite its name the job optimizes
+   nothing): once the tracer (or NRI) settles, the job ends the recording. The base sidecar is final: `nydus-image optimize` packs a prefetch
    blob by copying chunk bytes, and a zran chunk decodes only with its layer's zran index, so
-   optimize refuses node-local artifacts. Without a sidecar (settle beat the base job), the stage
-   uploads stage 1's artifact from its work directory or converts first.
+   optimize refuses node-local artifacts. Without a sidecar (settle beat the base job), the job
+   uploads the base conversion's artifact from its work directory or converts first.
 5. **Running pods are never switched over.** There is no remount mechanism by design — the
    daemon-mounted, accelerated path only benefits the *next* pod (and peers), never the pod whose
-   own access pattern produced the profile.
+   own reads produced the access profile.
 
 **Talking to containerd.** The snapshotter starts before containerd (the unit is
 `Before=containerd.service` and containerd waits for its READY), so nothing at startup contacts
@@ -308,10 +312,10 @@ status tonic builds from a transport error keeps that error as its source, one d
 containerd's response has none. The `snapshotter_containerd_reachable` gauge follows the same
 classification. The auto-zran worker re-queues a job that hit an unreachable containerd after a
 capped exponential delay (5 s doubling to 2 min) with no failure strike, so an outage never marks
-an image non-convertible; a retry of either stage reuses the converted work dir, which the recon
+an image non-convertible; a retry of either job reuses the converted work dir, which the recon
 stale-dir sweep leaves alone while the job waits. A job whose retry delays add up to an hour
 is abandoned, again without a strike, and its dedupe key released, so it is enqueued afresh (a base job by
-the image's next prepare, an optimize job by the recon sweep from its saved profile). A misconfigured socket fails the job with a strike instead, and the
+the image's next prepare, an end-of-recording job by the recon sweep from its saved access profile). A misconfigured socket fails the job with a strike instead, and the
 first such failure is logged as one error naming the socket. If containerd is still unreachable
 five minutes after startup, one error names the configured socket.
 
@@ -327,8 +331,8 @@ the blob, as in containerd's own client. Files stream to containerd in 1 MiB rea
 hashing pass, never held in memory whole.
 
 **Layer roots.** Every sidecar blob carries `containerd.io/gc.ref.content.subject` = the original
-platform manifest, whose `gc.ref.content.l.<n>` labels root the gzip layers. Each zran index blob
-also carries `containerd.io/gc.ref.content.layer` = its own gzip layer, written by the auto-zran
+platform manifest, whose `gc.ref.content.l.<n>` labels root the layers. Each zran index
+also carries `containerd.io/gc.ref.content.layer` = its own layer, written by the auto-zran
 upload and by the peer pull, so a sidecar roots its layers even when the subject manifest has no
 layer labels (CRI's `discard_unpacked_layers = true`). The peer pull takes that layer from the
 verified sidecar config (`zran_indexes[].layer_digest`, the layer `stage()` links), never from the
@@ -365,27 +369,28 @@ broken manifest and no live mount uses it) and resolves the sidecar again, which
 peer or, without one, falls back to overlay and a fresh conversion. The same slow pass counts, per
 (mount, blob), the links a rebuild of a live accel mount would fail to open as
 `snapshotter_auto_accel_live_blobs_missing`: each data blob in the bootstrap's blob table, and each
-zran index (separate meta blob) whose blob meta in `daemons/<slug>/stage/` does not load through
+zran index whose blob meta in `daemons/<slug>/stage/` does not load through
 the meta loader (`BlobCompressionContextInfo::new`, read-only). A mount whose bootstrap cannot be
 read counts in `snapshotter_auto_accel_live_mounts_unchecked` instead. After the record deletes, the sweep removes
-each `auto-accel/<slug>` stage dir whose sidecar record is gone, under the same live and starting
-checks, read again before each removal (`sweep_accel_dirs`). A stage dir is only a staging of its
+each `auto-accel/<slug>` work dir whose sidecar record is gone, under the same live and starting
+checks, read again before each removal (`sweep_accel_dirs`). A work dir is only a staging of its
 sidecar, so a later `Prepare` stages it again; dirs whose name is not a 16-hex slug are left alone.
+This slug comes from the subject manifest's digest, the one under `daemons/` from the image reference.
 A daemon that has served needs none of the sidecar's own blobs to restart: the staged bootstrap is
 a copy, and a zran index is only the source of the blob meta file the cache keeps next to its
-layer's data file (`<blob_id>.blob.meta`). A cache entry whose meta blob the backend cannot open
+layer's data file (`<blob_id>.blob.meta`). A cache entry whose zran index the backend cannot open
 serves from that file, loaded at once and checked against the bootstrap's blob table, so a
 restart after containerd collected a sidecar's blobs takes over or rebuilds the daemons on the
-same mounts. A daemon whose cache holds no blob meta, or whose gzip layer is gone too, cannot be
+same mounts. A daemon whose cache holds no blob meta, or whose layer is gone too, cannot be
 rebuilt at startup and is detached (`rebuild_from_records`): containerd is not reachable before
 the snapshotter is READY, so the sidecar cannot be pulled again in time, and a marked mount
 without a daemon would serve zeros.
 
-The two-stage split means the fragile wiring point is the `AccessTracer` ↔ `AutoZranManager` link:
+The split into two jobs means the fragile wiring point is the `AccessTracer` ↔ `AutoZranManager` link:
 `AutoZranManager`'s `ConversionDeps` borrow the tracer, so the tracer is constructed first with an
 empty `OnceLock`, and `AccessTracer::set_auto_zran` back-fills it once the manager exists
 (`open_store_for_config`'s caller in `containerd-nydus.rs`). If that back-fill is ever skipped,
-profiles still capture and persist to disk, but nothing enqueues a conversion job for them —
+access profiles are still recorded and persisted to disk, but nothing enqueues a conversion job for them —
 `flush_profile` (`access_tracer.rs`) now `warn!`s once per process when it observes this.
 
 ### 10. Observability
@@ -477,12 +482,13 @@ The `FanotifyHandler` is self-contained: given a bootstrap + blob-cache config i
 EROFS device files (hardlinks to each data blob's `.blob.data` cache file, the same inode the kernel
 reads), arms `FAN_PRE_ACCESS` marks **after** its workers are draining, and mounts EROFS with the
 bootstrap as source and the data blobs as `device=` options. See the integration tests in
-`misc/fanotify/`.
+`misc/fanotify/`. How a cache file is filled, borrowing and warm-up are described in
+[docs/nydus-fanotify.md](./docs/nydus-fanotify.md).
 
 ### Node-Local Acceleration (standard OCI image)
 
-Same fanotify serving path, but the snapshotter first converts the pulled gzip layers locally
-(`local_accel::convert` → bootstrap + zran index blobs) and points the `localfs` backend at the
+Same fanotify serving path, but the snapshotter first converts the pulled layers locally
+(`local_accel::convert` → bootstrap + zran indexes) and points the `localfs` backend at the
 content store. No registry push, no tag change — see *Decision 7* above.
 
 ### Image Pull (fusedev fallback)
@@ -557,10 +563,10 @@ The Rust rewrite of **nydusify** — the `nydusify/` crate — **is in scope for
 converter tool going forward**, replacing the Go `nydusify`. All four subcommands are real,
 working implementations, not stubs:
 
-- **`convert`** — two modes. `--oci-ref` (zran): `nydus-image create --type targz-ref` per layer +
-  `merge --original-blob-ids`, so the pushed data blobs are the *original gzip layers* (mounted
-  from the source repo when target and source coincide, else re-pushed) plus tiny zran index
-  blobs — the same artifact shape B4b consumes. Standard mode: `nydus-image create --type
+- **`convert`** — two places for the file data. Original-layer data (`--oci-ref`, zran): `nydus-image create --type targz-ref` per layer +
+  `merge --original-blob-ids`, so the pushed data blobs are the *original layers* (mounted
+  from the source repo when target and source coincide, else re-pushed) plus tiny zran
+  indexes — the same artifact shape B4b consumes. Repacked data (the default): `nydus-image create --type
   targz-rafs` + `merge`, producing new nydus data blobs. `--with-referrer` additionally pushes an
   OCI 1.1 referrer artifact (`subject` = the source manifest descriptor) to the source repo, by
   digest and under the `sha256-<hex>` fallback tag for registries without native referrers-API

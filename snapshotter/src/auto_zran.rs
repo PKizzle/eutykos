@@ -712,7 +712,7 @@ impl AutoZranManager {
                 .metrics
                 .skipped_total
                 .fetch_add(1, Ordering::Relaxed);
-            debug!(image = %profile.image, "auto-zran skipped empty prefetch profile");
+            debug!(image = %profile.image, "auto-zran skipped empty access profile");
             return false;
         };
         self.enqueue(job)
@@ -736,7 +736,7 @@ impl AutoZranManager {
             Err(e) => {
                 warn!(
                     error = format!("{e:#}"),
-                    "auto-zran re-optimize: listing prefetch profiles failed"
+                    "auto-zran re-optimize: listing access profiles failed"
                 );
                 return 0;
             }

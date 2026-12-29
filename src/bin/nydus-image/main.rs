@@ -370,7 +370,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
                 .arg(
                     Arg::new("block-size")
                         .long("block-size")
-                        .help("EROFS/RAFS v6 logical block size in bytes; must not exceed the consumer host's page size. Supported: 4096, 16384, 65536. Default: 4096.")
+                        .help("EROFS/RAFS logical block size in bytes; must not exceed the consumer host's page size. Supported: 4096, 16384, 65536. Default: 4096.")
                         .required(false)
                         .value_parser(["4096", "16384", "65536"])
                         .default_value("4096"),
@@ -403,7 +403,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
                     Arg::new("fs-version")
                         .long("fs-version")
                         .short('v')
-                        .help("Set the format version: 6 for RAFS v6, 7 for the v3 format of Nydus 3.0 (types dir-rafs, tar-rafs and targz-rafs):")
+                        .help("Set the format version: 6 for RAFS (RAFS v6), 7 for the chunk-group format (upstream's Nydus v3) (types dir-rafs, tar-rafs and targz-rafs):")
                         .default_value("6")
                         .value_parser(["6", "7"]),
                 )
@@ -424,7 +424,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
                 .arg(
                     Arg::new("aligned-chunk")
                         .long("aligned-chunk")
-                        .help("Align uncompressed data chunks to 4K, only for RAFS V5")
+                        .help("Align uncompressed data chunks to 4K, only for legacy RAFS (RAFS v5)")
                         .action(ArgAction::SetTrue)
                 )
                 .arg(
@@ -608,7 +608,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
 
     let app = app.subcommand(
         App::new("node-view")
-            .about("Write the node view of a RAFS v6 bootstrap: 4 KiB blocks and node-computed page cache sharing fingerprints, for the EROFS `inode_share` mount option (Linux 7.0+). Exits 2 when the image has no view, 1 on other failures")
+            .about("Write the node view of a RAFS (RAFS v6) bootstrap: 4 KiB blocks and node-computed page cache sharing fingerprints, for the EROFS `inode_share` mount option (Linux 7.0+). Exits 2 when the image has no view, 1 on other failures")
             .arg(
                 Arg::new("bootstrap")
                     .long("bootstrap")
@@ -618,7 +618,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
             )
             .arg(
                 Arg::new("SOURCE")
-                    .help("RAFS v6 bootstrap to view; only its metadata is read")
+                    .help("RAFS bootstrap to view; only its metadata is read")
                     .required(true),
             ),
     );
@@ -946,7 +946,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
 
     app.subcommand(
         App::new("unpack")
-            .about("Unpack a RAFS filesystem or an image in the v3 format to a tar file")
+            .about("Unpack a RAFS filesystem or an image in the chunk-group format (upstream's Nydus v3) to a tar file")
             .arg(
                 Arg::new("BOOTSTRAP")
                     .help("File path of RAFS metadata")
@@ -1246,7 +1246,7 @@ impl Command {
                 }
                 if version != RafsVersion::V6 {
                     bail!(
-                        "'--fs-version 5' conflicts with conversion type '{}', only V6 is supported",
+                        "'--fs-version 5' conflicts with conversion type '{}', only RAFS (6) is supported",
                         conversion_type
                     );
                 }
@@ -1293,7 +1293,7 @@ impl Command {
                 }
                 if version != RafsVersion::V6 {
                     bail!(
-                        "'--fs-version 5' conflicts with conversion type '{}', only V6 is supported",
+                        "'--fs-version 5' conflicts with conversion type '{}', only RAFS (6) is supported",
                         conversion_type
                     );
                 }
@@ -1369,7 +1369,7 @@ impl Command {
                 }
                 if version != RafsVersion::V6 {
                     bail!(
-                        "'--fs-version 5' conflicts with conversion type '{}', only V6 is supported",
+                        "'--fs-version 5' conflicts with conversion type '{}', only RAFS (6) is supported",
                         conversion_type
                     );
                 }
@@ -1521,7 +1521,10 @@ impl Command {
             | ConversionType::TargzToRef
             | ConversionType::TarToRef => {
                 if version.is_v5() {
-                    bail!("conversion type {} conflicts with RAFS v5", conversion_type);
+                    bail!(
+                        "conversion type {} conflicts with legacy RAFS (RAFS v5)",
+                        conversion_type
+                    );
                 }
                 build_ctx.blob_features.insert(BlobFeatures::CHUNK_INFO_V2);
                 build_ctx.blob_features.insert(BlobFeatures::SEPARATE);
@@ -1529,7 +1532,10 @@ impl Command {
             }
             ConversionType::TarToTarfs => {
                 if version.is_v5() {
-                    bail!("conversion type {} conflicts with RAFS v5", conversion_type);
+                    bail!(
+                        "conversion type {} conflicts with legacy RAFS (RAFS v5)",
+                        conversion_type
+                    );
                 }
                 Box::new(TarballBuilder::new(conversion_type))
             }
@@ -2459,7 +2465,7 @@ impl Command {
             Some(v) => {
                 let version: u32 = v.parse().context(format!("invalid fs-version: {}", v))?;
                 if version == 5 {
-                    bail!("RAFS v5 image creation is no longer supported; use `--fs-version 6`");
+                    bail!("legacy RAFS (RAFS v5) images cannot be created; use `--fs-version 6`");
                 } else if version == 6 {
                     Ok(RafsVersion::V6)
                 } else {

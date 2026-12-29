@@ -44,6 +44,7 @@ use anyhow::{Context, Result, bail};
 use tar::{Builder, EntryType, Header, HeaderMode};
 use tracing::{debug, warn};
 
+use super::idmap::IdMaps;
 use super::overlay_diff::{append_symlink, collect_xattrs, is_oci_whiteout_name};
 
 /// What [`write_volume_tar`] archived and what it had to leave out.
@@ -59,10 +60,11 @@ pub struct VolumeStats {
 /// Write the tar of `path`, resolved inside `root`, to `out`.
 ///
 /// `root` is the container's root as the host sees it (`/proc/<pid>/root`).
-pub fn write_volume_tar(root: &Path, path: &Path, out: &Path) -> Result<VolumeStats> {
+/// Owners are mapped through `ids` (see `engine::idmap`).
+pub fn write_volume_tar(root: &Path, path: &Path, out: &Path, ids: &IdMaps) -> Result<VolumeStats> {
     let file = File::create(out).with_context(|| format!("create volume tar {}", out.display()))?;
     let mut writer = BufWriter::new(file);
-    let stats = write_volume_tar_to(root, path, &mut writer)?;
+    let stats = write_volume_tar_to(root, path, &mut writer, ids)?;
     writer
         .flush()
         .with_context(|| format!("finish volume tar {}", out.display()))?;
@@ -70,7 +72,12 @@ pub fn write_volume_tar(root: &Path, path: &Path, out: &Path) -> Result<VolumeSt
 }
 
 /// [`write_volume_tar`] into any writer.
-pub fn write_volume_tar_to<W: Write>(root: &Path, path: &Path, out: W) -> Result<VolumeStats> {
+pub fn write_volume_tar_to<W: Write>(
+    root: &Path,
+    path: &Path,
+    out: W,
+    ids: &IdMaps,
+) -> Result<VolumeStats> {
     let Ok(name) = path.strip_prefix("/") else {
         bail!("{} must be an absolute path", path.display());
     };
@@ -92,6 +99,7 @@ pub fn write_volume_tar_to<W: Write>(root: &Path, path: &Path, out: W) -> Result
     let mut walker = Walker {
         builder: Builder::new(out),
         links: HashMap::new(),
+        ids,
         stats: VolumeStats::default(),
     };
     walker.append(top, name)?;
@@ -99,15 +107,16 @@ pub fn write_volume_tar_to<W: Write>(root: &Path, path: &Path, out: W) -> Result
     Ok(walker.stats)
 }
 
-struct Walker<W: Write> {
+struct Walker<'a, W: Write> {
     builder: Builder<W>,
     /// `(dev, ino)` of every multiply-linked entry archived so far, and the
     /// name it was archived under.
     links: HashMap<(u64, u64), PathBuf>,
+    ids: &'a IdMaps,
     stats: VolumeStats,
 }
 
-impl<W: Write> Walker<W> {
+impl<W: Write> Walker<'_, W> {
     /// Archive `entry` (an `O_PATH` descriptor) as `name`, and everything
     /// below it when it is a directory.
     fn append(&mut self, entry: File, name: &Path) -> Result<()> {
@@ -132,6 +141,7 @@ impl<W: Write> Walker<W> {
 
         let mut header = Header::new_gnu();
         header.set_metadata_in_mode(&md, HeaderMode::Complete);
+        self.ids.map_owner(&mut header, name)?;
         if !ft.is_dir()
             && md.nlink() > 1
             && let Some(first) = self.links.get(&(md.dev(), md.ino()))
@@ -224,8 +234,9 @@ impl<W: Write> Walker<W> {
     /// Emit the entry's xattrs as a PAX header, which applies to the record
     /// written right after it.
     fn append_xattrs(&mut self, entry: &File, name: &Path) -> Result<()> {
-        let xattrs = collect_xattrs(&fd_path(entry))
+        let mut xattrs = collect_xattrs(&fd_path(entry))
             .with_context(|| format!("read xattrs of {}", name.display()))?;
+        self.ids.map_xattrs(&mut xattrs, name)?;
         if xattrs.is_empty() {
             return Ok(());
         }
@@ -254,22 +265,28 @@ pub(crate) fn open_beneath(dirfd: RawFd, name: &OsStr, resolve: u64) -> io::Resu
     let mut how: libc::open_how = unsafe { std::mem::zeroed() };
     how.flags = (libc::O_PATH | libc::O_NOFOLLOW | libc::O_CLOEXEC) as u64;
     how.resolve = resolve;
-    // SAFETY: `name` is NUL-terminated and `how` outlives the call, whose
-    // size argument matches the struct passed.
-    let fd = unsafe {
-        libc::syscall(
-            libc::SYS_openat2,
-            dirfd,
-            name.as_ptr(),
-            &how as *const libc::open_how,
-            std::mem::size_of::<libc::open_how>(),
-        )
-    };
-    if fd < 0 {
-        return Err(io::Error::last_os_error());
+    loop {
+        // SAFETY: `name` is NUL-terminated and `how` outlives the call, whose
+        // size argument matches the struct passed.
+        let fd = unsafe {
+            libc::syscall(
+                libc::SYS_openat2,
+                dirfd,
+                name.as_ptr(),
+                &how as *const libc::open_how,
+                std::mem::size_of::<libc::open_how>(),
+            )
+        };
+        if fd >= 0 {
+            // SAFETY: the kernel just returned this descriptor, and nothing else owns it.
+            return Ok(unsafe { File::from_raw_fd(fd as RawFd) });
+        }
+        let err = io::Error::last_os_error();
+        // A rename or mount anywhere on the host raced with a `..`; the lookup itself is fine.
+        if err.raw_os_error() != Some(libc::EAGAIN) {
+            return Err(err);
+        }
     }
-    // SAFETY: the kernel just returned this descriptor, and nothing else owns it.
-    Ok(unsafe { File::from_raw_fd(fd as RawFd) })
 }
 
 /// `/proc/self/fd/<n>`: reaches exactly the inode `file` refers to.
@@ -315,7 +332,8 @@ mod tests {
 
     fn archive(root: &Path, path: &str) -> (VolumeStats, Vec<Entry>) {
         let mut out = Vec::new();
-        let stats = write_volume_tar_to(root, Path::new(path), &mut out).unwrap();
+        let stats =
+            write_volume_tar_to(root, Path::new(path), &mut out, &IdMaps::identity()).unwrap();
         let mut ar = tar::Archive::new(out.as_slice());
         let entries = ar
             .entries()
@@ -399,7 +417,13 @@ mod tests {
         }
 
         let mut out = Vec::new();
-        write_volume_tar_to(root.path(), Path::new("/vol"), &mut out).unwrap();
+        write_volume_tar_to(
+            root.path(),
+            Path::new("/vol"),
+            &mut out,
+            &IdMaps::identity(),
+        )
+        .unwrap();
 
         let mut ar = tar::Archive::new(out.as_slice());
         let links: Vec<Vec<u8>> = ar
@@ -439,6 +463,34 @@ mod tests {
         assert_eq!(find(&entries, "vol/up/passwd").data, b"inside");
     }
 
+    /// The kernel answers `..` with `EAGAIN` when anything was renamed during the lookup.
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri does not support O_PATH")]
+    fn renames_elsewhere_do_not_fail_an_open() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let root = fake_root();
+        symlink("../../../../../etc", root.path().join("vol/up")).unwrap();
+        let dir = File::open(root.path()).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let (a, b) = (elsewhere.path().join("a"), elsewhere.path().join("b"));
+        fs::write(&a, b"").unwrap();
+        let done = AtomicBool::new(false);
+        let result = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    fs::rename(&a, &b).unwrap();
+                    fs::rename(&b, &a).unwrap();
+                }
+            });
+            let result = (0..20_000).try_for_each(|_| {
+                open_beneath(dir.as_raw_fd(), OsStr::new("vol/up/passwd"), IN_ROOT).map(drop)
+            });
+            done.store(true, Ordering::Relaxed);
+            result
+        });
+        result.unwrap();
+    }
+
     #[test]
     #[cfg_attr(miri, ignore = "Miri does not support O_PATH")]
     fn magic_links_are_refused() {
@@ -450,6 +502,7 @@ mod tests {
             Path::new("/"),
             Path::new("/proc/self/root/etc/hostname"),
             &mut out,
+            &IdMaps::identity(),
         )
         .unwrap_err();
         let errno = err
@@ -492,7 +545,13 @@ mod tests {
         fs::set_permissions(&file, fs::Permissions::from_mode(0o751)).unwrap();
 
         let mut out = Vec::new();
-        write_volume_tar_to(root.path(), Path::new("/vol"), &mut out).unwrap();
+        write_volume_tar_to(
+            root.path(),
+            Path::new("/vol"),
+            &mut out,
+            &IdMaps::identity(),
+        )
+        .unwrap();
         let mut ar = tar::Archive::new(out.as_slice());
         let md = fs::metadata(&file).unwrap();
         let mut seen = 0;
@@ -522,6 +581,38 @@ mod tests {
             }
         }
         assert_eq!(seen, 2 + usize::from(have_dev));
+    }
+
+    #[test]
+    #[cfg_attr(miri, ignore = "Miri does not support getgid")]
+    fn owners_are_mapped_into_the_container_namespace() {
+        let root = fake_root();
+        fs::write(root.path().join("vol/data"), b"x").unwrap();
+        fs::hard_link(root.path().join("vol/data"), root.path().join("vol/link")).unwrap();
+        symlink("data", root.path().join("vol/sym")).unwrap();
+        let ids = crate::engine::overlay_diff::tests::shifted_to(1234);
+
+        let mut out = Vec::new();
+        write_volume_tar_to(root.path(), Path::new("/vol"), &mut out, &ids).unwrap();
+
+        let mut ar = tar::Archive::new(out.as_slice());
+        let mut seen = 0;
+        for e in ar.entries().unwrap() {
+            let h = e.unwrap().header().clone();
+            assert_eq!((h.uid().unwrap(), h.gid().unwrap()), (1234, 1234));
+            seen += 1;
+        }
+        // vol, data, link (a hardlink record), sym.
+        assert_eq!(seen, 4);
+
+        let mut outside = ids.clone();
+        outside.gid[0].outside = outside.gid[0].outside.wrapping_add(1);
+        let err = write_volume_tar_to(root.path(), Path::new("/vol"), &mut Vec::new(), &outside)
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("outside the container's user namespace"),
+            "{err:#}"
+        );
     }
 
     #[test]
@@ -581,7 +672,12 @@ mod tests {
         let old = unsafe { libc::setfsuid(65534) };
 
         let mut out = Vec::new();
-        let result = write_volume_tar_to(root.path(), Path::new("/vol"), &mut out);
+        let result = write_volume_tar_to(
+            root.path(),
+            Path::new("/vol"),
+            &mut out,
+            &IdMaps::identity(),
+        );
         // SAFETY: `setfsuid` only takes an integer; this restores the thread's previous fsuid.
         unsafe { libc::setfsuid(old as libc::uid_t) };
 
@@ -602,7 +698,8 @@ mod tests {
         for bad in ["vol", "/", "/vol/../etc"] {
             let mut out = Vec::new();
             assert!(
-                write_volume_tar_to(root.path(), Path::new(bad), &mut out).is_err(),
+                write_volume_tar_to(root.path(), Path::new(bad), &mut out, &IdMaps::identity())
+                    .is_err(),
                 "{bad}"
             );
         }

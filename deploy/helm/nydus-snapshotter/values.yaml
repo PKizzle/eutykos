@@ -140,9 +140,12 @@ config:
   # fails with ETIMEDOUT (at least 1; unset is 10). Raise it when opens on the cache filesystem are
   # slow.
   reopenTimeoutSecs: null
-  # Time limit of a node-view build, which blocks an image's first fanotify mount: the base
-  # (at least 1 s; unset is 30) plus seconds per MiB of source bootstrap (0 or more; unset is 1). Raise
-  # them on slow storage or for large views.
+  # CPU time limit of a node-view build, which blocks an image's first fanotify mount: the base
+  # (at least 1 s; unset is 1) plus CPU seconds per started MiB of source bootstrap (0 or more;
+  # unset is 6). Raise the per-MiB part when large views reach it.
+  nodeViewCpuSecs: null
+  nodeViewCpuSecsPerMib: null
+  # Deprecated wall-clock forms of the two above, read as CPU seconds when those are unset.
   nodeViewTimeoutSecs: null
   nodeViewTimeoutSecsPerMib: null
   # Ordered fallback chain; the probe picks the first viable driver. fanotify needs kernel >= 6.14
@@ -201,6 +204,13 @@ runtimeClass:
   create: true
   name: nydus
   handler: nydus     # must match the containerd runtime handler name in your node-prep config
+
+# User-namespace pods (`hostUsers: false`). remapIds turns on the snapshotter's `remap_ids`, and
+# the containerd installer (containerd.install.enable) also writes `capabilities = ["remap-ids"]`
+# into the proxy plugin. The two must agree, so without the installer add that line to the node's
+# containerd config yourself. Nydus images then need the fanotify, blockdev or tarfs driver.
+userNamespaces:
+  remapIds: false
 
 # How the nydus snapshotter is selected for workloads:
 #   runtime-handler -> a containerd `nydus` runtime handler with snapshotter=nydus, picked per-pod

@@ -122,7 +122,9 @@ pub fn is_v3(bootstrap: &Descriptor) -> bool {
 /// Fails for a v3 image in a command that handles RAFS images only.
 pub fn refuse_v3(bootstrap: &Descriptor, command: &str) -> Result<()> {
     if is_v3(bootstrap) {
-        bail!("`{command}` does not support images in the v3 format (--fs-version 7)");
+        bail!(
+            "`{command}` does not support images in the chunk-group format (upstream's Nydus v3, --fs-version 7)"
+        );
     }
     Ok(())
 }

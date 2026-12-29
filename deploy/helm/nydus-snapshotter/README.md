@@ -3,7 +3,7 @@
 A Helm chart that deploys the containerd remote snapshotter of Eutykos, a fork of Nydus
 (`containerd-nydus`), as a privileged DaemonSet, either inside the pod or as a host systemd service
 the pod installs. The snapshotter provides fanotify/EROFS on-demand image mounting, a FUSE fallback,
-and node-local zran acceleration.
+and node-local acceleration (zran).
 
 ## Contents
 
@@ -538,12 +538,13 @@ underlying config lives at
 | `containerd.install.enable` | `false` | Opt-in containerd integration installer. |
 | `containerd.install.runtime` | `auto` | `auto`, `k3s`, `rke2`, or `containerd`. |
 | `containerd.install.autoRestart` | `false` | Restart the runtime when the config changed (never in `global-default`, except on uninstall). |
+| `userNamespaces.remapIds` | `false` | Idmap the mounts of `hostUsers: false` pods instead of letting containerd chown a copy of the image. The installer adds `capabilities = ["remap-ids"]` to the proxy plugin; without it, add that line yourself. See [User-namespace pods](../../../docs/quickstart-containerd.md#user-namespace-pods-hostusers-false). |
 
 ## Limitations
 
 - The privileged requirement cannot be removed on current stable Kubernetes or k3s.
 - fanotify needs `deploymentMode: hostSystemd`; `pod` mode falls back to blockdev or FUSE.
-- Node-local zran acceleration: the serving path is verified end-to-end (`misc/fanotify/*.sh`) and
+- Node-local acceleration: the serving path is verified end-to-end (`misc/fanotify/*.sh`) and
   the binaries are bundled, but the snapshotter `Prepare`/commit lifecycle wiring is not yet merged.
   The `config.localAccel` block is therefore emitted commented out. The chart serves pre-built
   nydus/RAFS images in the interim.

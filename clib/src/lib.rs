@@ -76,7 +76,7 @@ mod tests {
 
     #[test]
     fn test_set_errno() {
-        assert_eq!(Error::raw_os_error(&Error::last_os_error()), Some(0));
+        // Not checked before the first set: errno then holds what the test harness left in it.
         set_errno(libc::EINVAL);
         assert_eq!(
             Error::raw_os_error(&Error::last_os_error()),

@@ -131,9 +131,9 @@ Run Nydusd Daemon to serve Nydus image: [Nydusd](./docs/nydusd.md).
 
 ### Run with in-kernel EROFS filesystem
 
-In-kernel EROFS has been fully compatible with RAFS v6 image format since Linux 5.16. In other words, uncompressed RAFS v6 images can be mounted over block devices since then.
+In-kernel EROFS has been fully compatible with the RAFS (RAFS v6) image format since Linux 5.16. In other words, uncompressed RAFS images can be mounted over block devices since then.
 
-Since Linux 6.14, Eutykos serves compressed RAFS v6 images on demand by mounting them as in-kernel EROFS filesystems and filling blob data lazily through `fanotify` pre-content hooks, even when such images are only partially available. This replaces the deprecated EROFS + `fscache` (`cachefiles`) on-demand path, which has been removed.
+Since Linux 6.14, Eutykos serves compressed RAFS images on demand by mounting them as in-kernel EROFS filesystems and filling blob data lazily through `fanotify` pre-content hooks, even when such images are only partially available. This replaces the deprecated EROFS + `fscache` (`cachefiles`) on-demand path, which has been removed.
 
 Guide to running Eutykos with fanotify: [Nydus-fanotify](./docs/nydus-fanotify.md)
 
@@ -145,7 +145,7 @@ If you want to deploy Dragonfly and upstream Nydus at the same time through Helm
 
 ### Run OCI image directly
 
-Eutykos is able to generate a tiny artifact called a `nydus zran` from an existing OCI image in the short time. This artifact can be used to accelerate the container boot time without the need for a full image conversion. For more information, please see the [documentation](./docs/nydus-zran.md).
+Eutykos is able to generate a tiny artifact from an existing OCI image in a short time. The file data stays in the image's original layers (original-layer data, also called `zran`); the artifact adds only metadata and the positions where decoding can start. It can be used to accelerate the container boot time without the need for a full image conversion. For more information, please see the [documentation](./docs/nydus-zran.md).
 
 ### Run with Docker(Moby)
 
