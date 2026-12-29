@@ -1,7 +1,7 @@
 # Registry credentials in the Rust snapshotter
 
 The Rust snapshotter (`snapshotter/`) pulls layer bytes itself (via the fanotify/EROFS
-on-demand path and node-local zran conversion), so it needs registry credentials for private
+on-demand path and node-local conversion), so it needs registry credentials for private
 images the same way `nydusd`'s registry backend does. This document describes how those
 credentials reach the daemon **today**, and explicitly calls out what is *not* implemented.
 

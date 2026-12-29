@@ -201,7 +201,7 @@ impl SystemControllerBuilder {
     pub fn build(self) -> SystemController {
         let profile_store = PrefetchProfileStore::from_cache_root(self.cache.root());
         if let Err(e) = profile_store.restore_runtime() {
-            warn!(error = %e, "failed to restore persisted prefetch profiles");
+            warn!(error = %e, "failed to restore persisted access profiles");
         }
         SystemController {
             supervisor: self.supervisor,
@@ -615,7 +615,7 @@ fn handle_prefetch_put(controller: &SystemController, body: &[u8]) -> HttpRespon
 fn handle_prefetch_profile_put(controller: &SystemController, body: &[u8]) -> HttpResponse {
     let profile = match serde_json::from_slice::<PrefetchProfile>(body) {
         Ok(profile) => profile,
-        Err(e) => return error_response(400, format!("invalid prefetch profile: {e}")),
+        Err(e) => return error_response(400, format!("invalid access profile: {e}")),
     };
     match controller.set_prefetch_profile(profile) {
         Ok(response) => json_response(200, response),
@@ -808,7 +808,7 @@ fn controller_error_response(error: anyhow::Error) -> HttpResponse {
     } else if message.contains("must be non-empty")
         || message.contains("is missing")
         || message.contains("already serving bootstrap")
-        || message.contains("prefetch profile")
+        || message.contains("access profile")
     {
         400
     } else {

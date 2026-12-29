@@ -3,7 +3,7 @@
 A Helm chart that deploys the containerd remote snapshotter of Eutykos, a fork of Nydus
 (`containerd-nydus`), as a privileged DaemonSet, either inside the pod or as a host systemd service
 the pod installs. The snapshotter provides fanotify/EROFS on-demand image mounting, a FUSE fallback,
-and node-local zran acceleration.
+and node-local acceleration (zran).
 
 ## Contents
 
@@ -544,7 +544,7 @@ underlying config lives at
 
 - The privileged requirement cannot be removed on current stable Kubernetes or k3s.
 - fanotify needs `deploymentMode: hostSystemd`; `pod` mode falls back to blockdev or FUSE.
-- Node-local zran acceleration: the serving path is verified end-to-end (`misc/fanotify/*.sh`) and
+- Node-local acceleration: the serving path is verified end-to-end (`misc/fanotify/*.sh`) and
   the binaries are bundled, but the snapshotter `Prepare`/commit lifecycle wiring is not yet merged.
   The `config.localAccel` block is therefore emitted commented out. The chart serves pre-built
   nydus/RAFS images in the interim.

@@ -262,9 +262,9 @@ pub fn plan(args: &ConvertArgs) -> Result<ConvertPlan> {
         // so up front beats a confusing failure several minutes into a conversion.
         if args.oci_ref {
             bail!(
-                "--oci-ref cannot be combined with multiple --source values: zran records \
-                 offsets into each layer's original gzip stream, and a directory source has \
-                 no such stream"
+                "--oci-ref cannot be combined with multiple --source values: it \
+                 refers to the data in the original layers (zran), and a directory source \
+                 has none"
             );
         }
         if args.source_archive.is_some() {
@@ -307,7 +307,7 @@ pub fn plan(args: &ConvertArgs) -> Result<ConvertPlan> {
             (
                 args.oci_ref,
                 "--oci-ref",
-                "zran indexes offsets into a layer's original gzip stream, and a directory has none",
+                "it refers to the data in the original layers (zran), and a directory has none",
             ),
             (
                 args.source_archive.is_some(),
@@ -818,7 +818,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().to_str().unwrap();
         for (flags, needle) in [
-            (vec!["--oci-ref"], "gzip stream"),
+            (vec!["--oci-ref"], "original layers"),
             (
                 vec!["--source-archive", "/nonexistent.tar"],
                 "reads an image",
@@ -1045,7 +1045,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let sources = ["localhost:5000/app:v1", d.path().to_str().unwrap()];
         for (flags, needle) in [
-            (vec!["--oci-ref"], "zran"),
+            (vec!["--oci-ref"], "original layers"),
             (vec!["--all-platforms"], "one platform"),
             (vec!["--source-archive", "/nonexistent.tar"], "single image"),
             (

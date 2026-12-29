@@ -707,7 +707,7 @@ fn inspect_bootstrap(
             base_compressor = %info.compressor,
             layer_compressor = usable,
             "the base's compressor cannot be produced by nydus-image create \
-             (a zran base reports the gzip of its referenced layers); compressing the \
+             (a base with original-layer data reports the gzip of its layers); compressing the \
              committed layer with {usable} instead",
         );
         info.compressor = usable.to_string();

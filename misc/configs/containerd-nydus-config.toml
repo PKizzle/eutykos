@@ -128,7 +128,7 @@ erofs_inode_share = "auto"
 # """]
 
 # System-controller HTTP API over a unix socket: daemon records/upgrade,
-# cache GC, prefetch profiles, runtime auth, GET /metrics, and the
+# cache GC, access profiles, runtime auth, GET /metrics, and the
 # /healthz + /readyz endpoints `containerd-nydus healthcheck` probes.
 [snapshotter.sysctl]
 enable = true
@@ -148,7 +148,7 @@ skip_verify = false
 request_timeout = "30s"
 
 # Node-local transparent acceleration (auto-zran): pods using standard OCI
-# images get a lazily-served RAFS v6 + zran mount built on this node — no tag
+# images get a lazily-served RAFS mount over their original layers (zran) — no tag
 # change, no registry push. Requires the containerd socket below and (for the
 # serving fast path) the fanotify driver. Disabled in this example; enable
 # once the basics work.

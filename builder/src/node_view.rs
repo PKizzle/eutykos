@@ -58,7 +58,7 @@ pub fn build_node_view(source: &Path, target: &Path, config: Arc<ConfigV2>) -> R
         .with_context(|| format!("failed to load bootstrap {}", source.display()))?;
     ensure!(
         rs.meta.is_v6(),
-        "{} is a RAFS v5 bootstrap, which EROFS cannot mount",
+        "{} is a legacy RAFS (RAFS v5) bootstrap, which EROFS cannot mount",
         source.display()
     );
     ensure!(

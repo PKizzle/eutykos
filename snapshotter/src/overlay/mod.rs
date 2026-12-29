@@ -53,7 +53,7 @@ pub enum ChainError {
     NoImageRef(String),
     /// A bootstrap layer in a format newer than RAFS v6.
     #[error(
-        "nydus image layer {layer} is in the upstream Nydus v3 format or newer (nydus-fs-version {version}), which this snapshotter does not support; it serves RAFS v5 and v6, so convert the image with this project's nydusify"
+        "nydus image layer {layer} is in the upstream Nydus v3 format or newer (nydus-fs-version {version}), which this snapshotter does not support; it serves RAFS (6) and legacy RAFS (5), so convert the image with this project's nydusify"
     )]
     UnsupportedFormat { layer: String, version: String },
 }

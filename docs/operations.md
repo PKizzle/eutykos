@@ -176,7 +176,7 @@ mount. If the record cannot be repaired, stop the pods using that mount first, t
 
 `snapshotter_auto_accel_live_blobs_missing` counts, per (mount, blob), the blobs a daemon rebuild
 of a live auto-accel mount would fail to open from `auto-accel/<slug>/backend`: each data blob the
-bootstrap's blob table names, and each zran index blob whose blob meta is not cached in
+bootstrap's blob table names, and each zran index whose blob meta is not cached in
 `daemons/<slug>/stage/` (a cached blob meta serves without its index; a `.blob.meta` that exists
 but does not load, such as one sized ahead of its download, does not count as cached). Links the
 rebuild does not open are not counted. `snapshotter_auto_accel_live_mounts_unchecked` counts the
@@ -194,12 +194,12 @@ snapshotter's containerd namespace (`ctr -n <namespace> content fetch <repo>@<ma
 `k8s.io` by default; on k3s `k3s ctr`; add `--user` or `--hosts-dir` as the registry needs). Do
 not fetch by tag: if the tag has moved, the fetch repoints the image record and brings the wrong
 layers. A plain pull skips layers whose snapshot exists. Or restart the pods that use the image so
-the mount is released. A lost zran index blob cannot be fetched back: restart the pods, after
+the mount is released. A lost zran index cannot be fetched back: restart the pods, after
 which the sweep deletes the incomplete sidecar and the image is converted again.
 
 Auto-accel assumes CRI's default `discard_unpacked_layers = false`. With it set to true, the subject
-manifest carries no layer labels, and a sidecar keeps its gzip layers only through the
-`containerd.io/gc.ref.content.layer` label on each zran index blob. Sidecars converted or
+manifest carries no layer labels, and a sidecar keeps its layers only through the
+`containerd.io/gc.ref.content.layer` label on each zran index. Sidecars converted or
 peer-pulled by a snapshotter without that label lack it until they are created again.
 
 `snapshotter_auto_accel_sidecar_records` and `snapshotter_auto_accel_sidecar_records_pinned` count
@@ -224,7 +224,7 @@ A node whose sidecar blobs were collected anyway (before the pin, or by hand) ke
 accelerated mounts across a snapshotter restart: each daemon serves from the blob meta its cache
 already holds, and logs `meta blob <id> unavailable (...); serving its cached copy` once per layer.
 New containers of such an image get overlay until the sidecar is pulled from a peer or converted
-again. A daemon that never loaded a layer's blob meta, or whose gzip layer is gone too, is
+again. A daemon that never loaded a layer's blob meta, or whose layer is gone too, is
 detached at restart, and its containers fail until kubelet restarts them.
 
 ## Resource usage by component

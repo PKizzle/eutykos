@@ -7,7 +7,7 @@ NRI events reach them only for containers started through CRI (Kubernetes, `cric
 
 | Plugin | What it does |
 | --- | --- |
-| `nydus-optimizer-nri-plugin` | Records which files a container reads, in order, as the prefetch profile of its image. |
+| `nydus-optimizer-nri-plugin` | Records which files a container reads, in order, as the access profile of its image. |
 | `nydus-prefetchfiles-nri-plugin` | Hands the file list in a pod's annotation to the snapshotter as the prefetch list of an image. |
 
 ## Install
@@ -62,7 +62,7 @@ opened for `settle_idle` (5 s) or after `settle_max` (60 s). Files outside the i
 those below `exclude_globs` and those on volumes and other mounts. A new recording of an image
 replaces the previous one. An image that auto-accel has finished converting is not recorded again.
 
-Recordings are stored as one JSON file per image in `prefetch-profiles/`, next to the snapshotter's
+Recordings (access profiles) are stored as one JSON file per image in `prefetch-profiles/`, next to the snapshotter's
 cache directory (`/var/lib/containerd-nydus/cache` by default). Print the list of an image, one path per line, and build a prefetch-optimized image
 from it:
 

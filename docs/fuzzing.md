@@ -6,8 +6,8 @@ backend or a shared cache directory, and event records from the kernel.
 
 | Target | What it parses | Entry point |
 |---|---|---|
-| `rafs_bootstrap` | RAFS v5/v6 bootstrap: superblocks, inode/blob/chunk tables, prefetch table, whole-tree walk | `RafsSuper::load_from_file`, `RafsIterator` |
-| `erofs_metadata` | RAFS v6 (EROFS) inodes, dirent blocks, xattrs, symlinks, chunk indexes, reached by `readdir` and name lookup | `RafsInode` accessors |
+| `rafs_bootstrap` | Bootstrap in RAFS (RAFS v6) or legacy RAFS (RAFS v5): superblocks, inode/blob/chunk tables, prefetch table, whole-tree walk | `RafsSuper::load_from_file`, `RafsIterator` |
+| `erofs_metadata` | RAFS (EROFS) inodes, dirent blocks, xattrs, symlinks, chunk indexes, reached by `readdir` and name lookup | `RafsInode` accessors |
 | `zran_meta` | `<blob>.blob.meta`: chunk-info array, zran inflate contexts and dictionary table, then inflating each context | `BlobCompressionContextInfo::new`, `ZranDecoder::uncompress` |
 | `zstd_cursor` | zstd frame-boundary tracking during conversion, and context decoding through the streaming cursor and the in-memory path | `ZstdFrameGenerator`, `ZstdStreamCursor::read`, `decompress_context` |
 | `fanotify_events` | fanotify event buffers: metadata records and info records, including `FAN_EVENT_INFO_TYPE_RANGE` (Linux only) | `nydus_service::fanotify::fuzz_event_buffer` |
@@ -58,10 +58,10 @@ error variant, and the minimized input becomes a unit test next to the fixed par
 ## Seed corpora
 
 `fuzz/corpus/<target>/` holds small valid inputs so the fuzzer starts past the magic-number
-checks. The RAFS seeds are v6 bootstraps: `nydus-image create --type tar-rafs` of
+checks. The bootstrap seeds are RAFS: `nydus-image create --type tar-rafs` of
 `tests/texture/tar/all-entry-type.tar`, `--type targz-ref` of the `tests/texture/zran/` layers,
-and `tests/texture/bootstrap/rafs-v6-2.2.boot`. There is no v5 seed: `nydus-image` only writes
-v6, and the v5 fixture is 11 MB, so the v5 loader is reached only by mutation. The `zran_meta` seeds are `targz-ref` blob-meta files
+and `tests/texture/bootstrap/rafs-v6-2.2.boot`. There is no legacy RAFS seed: `nydus-image`
+writes only RAFS, and the legacy RAFS fixture is 11 MB, so that loader is reached only by mutation. The `zran_meta` seeds are `targz-ref` blob-meta files
 of the `tests/texture/zran/` layers, rewritten into the target's input format (a 24-byte prefix of
 header fields, then the table area). Keep seeds small: libFuzzer mutates them byte by byte, and
 large seeds slow every iteration.

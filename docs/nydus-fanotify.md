@@ -1,6 +1,6 @@
 # On-demand mounts with fanotify pre-content hooks
 
-Eutykos serves RAFS v6 images on demand by mounting them as in-kernel **EROFS** filesystems and
+Eutykos serves RAFS (RAFS v6) images on demand by mounting them as in-kernel **EROFS** filesystems and
 filling blob data lazily through **`fanotify` pre-content** events. This replaces the deprecated
 EROFS + `fscache` (`cachefiles`) on-demand path, which has been removed.
 
@@ -209,7 +209,7 @@ directory is the staging directory:
 
 ```
 <blob_dir>/
-├── bootstrap          # RAFS v6 metadata (fully materialized)
+├── bootstrap          # RAFS metadata (fully materialized)
 ├── blob_<sha256-a>    # sparse data blob, filled on demand
 ├── blob_<sha256-b>
 └── …
@@ -243,7 +243,7 @@ any of these holds:
 
 - a `containerd.io/snapshot/nydus-fs-driver` label asks for another driver. The label is kept in
   the daemon record, so a restarted daemon keeps the driver `Prepare` gave it;
-- its bootstrap is RAFS v5, which EROFS cannot mount;
+- its bootstrap is legacy RAFS (RAFS v5), which EROFS cannot mount;
 - its EROFS block size exceeds the host page size;
 - it has data blobs but no EROFS device table;
 - its chunk layout is not kernel-consistent: a chunk whose `blkaddr * block_size` differs from its
@@ -396,7 +396,7 @@ host below. A page-sized block size is supported as well:
 | 64 KiB | `4096`, `16384`, `65536` | some aarch64 / ppc64le distros |
 
 A single `nydusd` / `nydus-image` binary handles all three at runtime; the size is recorded in the
-RAFS v6 superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
+RAFS superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
 each device table entry to cover its whole blob, since the kernel locates data only through block
 addresses. `runtime-test.sh` and `export-block-test.sh` take `BLOCK_SIZE=` to verify a block size
 in the kernel.
@@ -624,7 +624,7 @@ while keeping the file size so later accesses re-fetch on demand.
 ## Runtime verification
 
 [`misc/fanotify/runtime-test.sh`](../misc/fanotify/runtime-test.sh) is an end-to-end test: it builds
-a RAFS v6 image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
+a RAFS image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
 inode, mounts via `nydusd --fanotify`, reads files back, and asserts the `sha256` matches the source
 (and that the sparse cache file gained allocated blocks, proving the bytes were fetched on demand).
 It needs root (for `mount(2)`), kernel ≥ 6.14, and a non-tmpfs work dir:
@@ -682,7 +682,7 @@ origin, through a **node view** of its bootstrap (`nydus-image node-view`, see
   [operations.md](operations.md#timeouts-of-the-fanotify-path). The snapshotter then trusts nothing the subprocess claims: it
   recomputes every fingerprint from the view's chunk table and compares it with the xattr each
   inode stores (`kernel_layout::check_node_view`), and discards the view on any difference. The
-  view is a RAFS v6 bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
+  view is a RAFS bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
   mount source (padded to the page size as usual).
 - **What is computed:** for each regular file, SHA-256 over a scheme tag, the chunk digest
   algorithm, the file size and each chunk's size and digest, taken from the view's chunk table.
@@ -711,7 +711,7 @@ chunk digest (SHA-256 or BLAKE3) and SHA-256 being collision resistant.
 ### Which images share, and when
 
 Every image served through fanotify: auto-accel images built on this node or fetched from a peer,
-and nydus images pulled from a registry. RAFS v5 images take FUSE and never share. A view is built
+and nydus images pulled from a registry. Legacy RAFS images take FUSE and never share. A view is built
 only when sharing is enabled (below), or when the image's own block size exceeds the page size or
 its chunk addresses a kernel would misread at its own block size: such an image is served through
 fanotify when its 4 KiB view passes the checks (the view built for that decision is the one

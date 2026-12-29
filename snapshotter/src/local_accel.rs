@@ -447,8 +447,8 @@ pub fn convert(config: &LocalAccelConfig, layers: &[SourceLayer]) -> Result<Node
             }
             return Err(e);
         }
-        let index = expect_at_most_one_output(&out_dir, Some(&bootstrap))
-            .context("locating zran index blob")?;
+        let index =
+            expect_at_most_one_output(&out_dir, Some(&bootstrap)).context("locating zran index")?;
 
         let blob_id = layer.blob_id().to_string();
         match index {
@@ -458,10 +458,10 @@ pub fn convert(config: &LocalAccelConfig, layers: &[SourceLayer]) -> Result<Node
                 crate::auto_accel_sidecar::symlink_force(&layer.path, &backend.join(&blob_id))?;
                 let index_name = index
                     .file_name()
-                    .context("zran index blob has no file name")?
+                    .context("zran index has no file name")?
                     .to_string_lossy()
                     .into_owned();
-                stage_blob(&index, &backend.join(&index_name), "zran index blob")?;
+                stage_blob(&index, &backend.join(&index_name), "zran index")?;
                 zran_index_blob_ids.push(Some(index_name));
             }
             None => {
@@ -473,7 +473,7 @@ pub fn convert(config: &LocalAccelConfig, layers: &[SourceLayer]) -> Result<Node
                 // ids of blob-less sources.
                 tracing::info!(
                     layer = %layer.digest,
-                    "layer has no data chunks; merging namespace only (no zran index blob)"
+                    "layer has no data chunks; merging namespace only (no zran index)"
                 );
                 zran_index_blob_ids.push(None);
             }
