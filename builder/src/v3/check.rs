@@ -143,11 +143,15 @@ fn check_layer(path: &Path) -> Result<Report> {
     })
 }
 
-/// The devices of a mountable bootstrap must not overlap it or each other.
+/// The devices of a mountable bootstrap must not overlap it or each other. Address 0 means that a
+/// device has none, as the kernel reads it: files reach it by its number.
 fn check_devices(devices: &[ErofsDeviceSlot], image_len: u64) -> Result<()> {
     let block = u64::from(EROFS_BLOCK_SIZE);
     let mut end = image_len.div_ceil(block);
     for (i, device) in devices.iter().enumerate() {
+        if device.mapped_blkaddr() == 0 {
+            continue;
+        }
         ensure!(
             device.mapped_blkaddr() >= end,
             "device {} overlaps what is mapped before it",
