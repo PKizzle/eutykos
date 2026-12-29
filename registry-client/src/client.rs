@@ -1002,7 +1002,8 @@ impl RegistryClient {
 
     /// Send one logical request. `GET`/`HEAD` are retried with exponential
     /// backoff on a `5xx` or transport error (up to [`IDEMPOTENT_ATTEMPTS`]);
-    /// other methods, timeouts and non-`5xx` statuses are returned as-is.
+    /// other methods, timeouts, [`RegistryError::NotTls`] and non-`5xx` statuses are returned
+    /// as-is.
     async fn send_once(
         &self,
         method: Method,
@@ -1101,7 +1102,15 @@ impl RegistryClient {
             None => send.await,
         }
         .with_context(|| format!("registry request failed for {url}"))
-        .map_err(RegistryError::from)
+        .map_err(|e| {
+            if is_not_tls(&e) {
+                RegistryError::NotTls {
+                    url: url.to_string(),
+                }
+            } else {
+                e.into()
+            }
+        })
     }
 
     /// Best available `Authorization` header for the first attempt: cached
@@ -1145,6 +1154,23 @@ pub fn filter_referrers(index: &mut Index, artifact_type: &str) {
     index
         .manifests
         .retain(|desc| desc.artifact_type.as_deref() == Some(artifact_type));
+}
+
+/// Whether a request failed because the server answered the TLS handshake with something else.
+fn is_not_tls(err: &anyhow::Error) -> bool {
+    err.chain().any(|cause| {
+        // `source()` of an `io::Error` skips the error it wraps.
+        let tls = match cause.downcast_ref::<std::io::Error>() {
+            Some(io) => io.get_ref().and_then(|e| e.downcast_ref()),
+            None => cause.downcast_ref(),
+        };
+        matches!(
+            tls,
+            Some(rustls::Error::InvalidMessage(
+                rustls::InvalidMessage::InvalidContentType
+            ))
+        )
+    })
 }
 
 /// Read a response header as an owned string.
@@ -1771,6 +1797,37 @@ mod tests {
             .unwrap();
         assert_eq!(fetched.bytes, manifest.as_bytes());
         assert_eq!(server.join().unwrap().len(), 2);
+    }
+
+    #[compio::test]
+    #[cfg_attr(miri, ignore = "Miri does not support io_uring")]
+    async fn an_https_request_to_a_plain_http_registry_fails_at_once() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            // A second attempt would find nobody listening.
+            drop(listener);
+            stream.read_exact(&mut [0; 5]).unwrap();
+            stream
+                .write_all(raw_response("400 Bad Request", "").as_bytes())
+                .unwrap();
+            // Closing with unread data could reset the connection before the answer is read.
+            let _ = stream.read_to_end(&mut Vec::new());
+        });
+        let client = RegistryClient::new(
+            &format!("127.0.0.1:{port}"),
+            RegistryClientOptions {
+                use_docker_config: false,
+                ..RegistryClientOptions::default()
+            },
+        )
+        .unwrap();
+        let err = client.get_manifest("app", "v1").await.unwrap_err();
+        assert!(matches!(err, RegistryError::NotTls { .. }), "{err:?}");
+        assert!(err.to_string().contains("--plain-http"), "{err}");
+        server.join().unwrap();
     }
 
     #[compio::test]

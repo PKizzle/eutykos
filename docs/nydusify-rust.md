@@ -401,7 +401,7 @@ Useful flags (see `--help` for the full list; `nydusify/src/cli.rs` is the sourc
   > TLS handshake fails. That fallback is an automatic downgrade to plaintext, which is precisely
   > the exposure the plain-http notes elsewhere in this repo warn about, so HTTP has to be asked
   > for. Scripts carried over from the Go tool against a plain-HTTP registry need one of these
-  > flags added.
+  > flags added; the error of a request to one names them and is not retried.
 - `--work-dir` (default `./tmp`), `--nydus-image` (default `nydus-image` on `$PATH`). Every
   command except `mount` (and `check`, which writes the bootstrap it checks there) works in a
   `nydusify-*` temporary directory under it and removes that directory when it exits, also on
