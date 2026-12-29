@@ -10,7 +10,8 @@
 #                          service tests through cargo instead
 #   STORAGE_TEST_BIN       likewise for nydus-storage
 #   IMG                    ext4 image file to create; the suites fill about 1.3 GiB of it
-#   MMAP_CAT               optional static build of mmap-cat.c, for dead-chunk-test's mmap reads
+#   MMAP_CAT               optional static build of mmap-cat.c, for the mmap reads of dead-chunk-test
+#                          and disarm-safety-test
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 : "${NYDUS_IMAGE:?}" "${NYDUSD:?}"
@@ -22,10 +23,14 @@ umount "$FS" 2>/dev/null
 rm -f "$IMG"; truncate -s 4G "$IMG"; mkfs.ext4 -q -F "$IMG" || exit 1
 mkdir -p "$FS"; mount -o loop "$IMG" "$FS" || exit 1
 
+# Every `timeout` below and in the scripts dumps the stuck tasks before it ends a command; fd 9
+# gets the dump past the scripts' own redirections.
+mkdir -p "$FS/bin"; ln -s "$HERE/hang-timeout.sh" "$FS/bin/timeout"
+export PATH="$FS/bin:$PATH"
+exec 9>&2
 # The scripts call sudo; a guest without a usable one gets a pass-through, since this is root.
 if ! sudo -n true 2>/dev/null; then
-  mkdir -p "$FS/bin"; printf '#!/bin/sh\nexec "$@"\n' > "$FS/bin/sudo"; chmod +x "$FS/bin/sudo"
-  export PATH="$FS/bin:$PATH"
+  printf '#!/bin/sh\nexec "$@"\n' > "$FS/bin/sudo"; chmod +x "$FS/bin/sudo"
 fi
 # The snapshotter scripts run `$CARGO test -p nydus-snapshotter --lib <test> -- <args>`.
 if [ -n "${SNAPSHOTTER_TEST_BIN:-}" ]; then
@@ -39,9 +44,15 @@ EOF
 fi
 
 FAILED=""
+# Per script. The slowest one takes 82s in CI, and stalls of 60s that end by themselves occur.
+LIMIT=300
 run() { # <script> <PASS line> [<whole-suite SKIP line the kernel may legitimately print>]
   echo; echo "======== $1 ========"
-  ROOT="$FS/$1" bash "$HERE/$1.sh" 2>&1 | tee "$FS/$1.log"
+  ROOT="$FS/$1" timeout "$LIMIT" bash "$HERE/$1.sh" 2>&1 | tee "$FS/$1.log"
+  if [ "${PIPESTATUS[0]}" = 124 ]; then
+    # Later scripts would run beside stuck tasks, and more hangs would exceed the CI job's limit.
+    echo "==== FAILED:$FAILED $1 (hung; the scripts after it did not run) ===="; exit 1
+  fi
   if [ -n "${3:-}" ] && grep -qF "$3" "$FS/$1.log"; then return; fi
   if ! grep -qF "$2" "$FS/$1.log" || grep -q "SKIP" "$FS/$1.log"; then FAILED="$FAILED $1"; fi
 }
@@ -50,6 +61,7 @@ BATCH_SIZE=0x100000 run runtime-test "==== FANOTIFY FETCH PATH: PASS"
 run corrupt-data-test "==== FANOTIFY FILL VALIDATION: PASS ===="
 run zran-multilayer-test "==== MULTI-LAYER ZRAN: PASS ===="
 run dead-chunk-test "==== DEAD CHUNKS: PASS"
+run disarm-safety-test "==== DISARM SAFETY: PASS"
 run reuse-test "==== CACHE REUSE: PASS ===="
 run many-devices-test "==== MANY DEVICES: PASS ===="
 run ref-layer-formats-test "==== REF LAYER FORMATS: PASS ===="
@@ -59,8 +71,10 @@ run registry-auth-test "==== REGISTRY AUTH: PASS ===="
 run registry-faults-test "==== REGISTRY FAULTS (fanotify): PASS ===="
 run cancelled-prepare-test "==== CANCELLED PREPARE: PASS ===="
 run release-unmount-test "==== RELEASE-UNMOUNT: PASS ===="
+run container-trace-test "==== CONTAINER TRACE: PASS ===="
 run auto-accel-restart-test "==== AUTO-ACCEL RESTART: PASS ===="
 run takeover-test "==== FANOTIFY TAKEOVER: PASS ===="
+run warmup-test "==== FANOTIFY WARM-UP: PASS ===="
 run fuse-takeover-test "==== FUSE TAKEOVER: PASS ===="
 run mount-health-probe-test "==== MOUNT-HEALTH PROBE: PASS ===="
 run release-prefetch-test "==== RELEASE STOPS PREFETCH: PASS ===="
@@ -70,6 +84,7 @@ run export-block-test "==== EXPORT BLOCK (4096): PASS"
 BATCH_SIZE=0x100000 run export-block-test "==== EXPORT BLOCK (4096): PASS"
 run prefetch-optimize-test "==== PREFETCH OPTIMIZE: PASS ===="
 run overlay-upper-reuse-test "==== OVERLAY UPPER REUSE: PASS ===="
+run idmap-test "==== IDMAPPED MOUNTS: PASS ===="
 run throughput-smoke "==== THROUGHPUT SMOKE: PASS ===="
 # Skips only before 7.0. A 7.0+ kernel built without CONFIG_EROFS_FS_PAGE_CACHE_SHARE fails here:
 # the Ubuntu mainline builds CI boots enable it, and a skip would hide that they stopped.

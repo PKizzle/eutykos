@@ -129,33 +129,27 @@ jobs:
           containerd-nydus
 
   nydusd-build-macos:
-    # Both targets build on the Intel runner, arm64 cross-compiled: hosted macOS arm64 runners
+    # Both targets build in one job on the Intel runner, arm64 cross-compiled: hosted macOS runners
     # are capacity-limited, and a job that no runner picks up is cancelled after ~15 minutes.
     runs-on: macos-15-intel
     timeout-minutes: 60
-    strategy:
-      matrix:
-        arch: [amd64, arm64]
     steps:
     - uses: actions/checkout@v6
     - name: Cache cargo
       uses: Swatinem/rust-cache@v2
       with:
         cache-on-failure: true
-        shared-key: ${{ runner.os }}-cargo-${{ matrix.arch }}
+        shared-key: ${{ runner.os }}-cargo
         save-if: ${{ github.ref == 'refs/heads/production' }}
     - uses: dsherret/rust-toolchain-file@v1
     - name: Install protoc
       run: bash misc/install-protoc.sh
     - name: build
       run: |
-        if [[ "${{matrix.arch}}" == "amd64" ]]; then
-          RUST_TARGET="x86_64-apple-darwin"
-        else
-          RUST_TARGET="aarch64-apple-darwin"
-        fi
-        rustup target add ${RUST_TARGET}
-        make -e RUST_TARGET_STATIC=$RUST_TARGET -e static-release
+        for target in x86_64-apple-darwin aarch64-apple-darwin; do
+          rustup target add "$target"
+          make -e RUST_TARGET_STATIC="$target" static-release
+        done
 
   nydus-integration-test:
     if: github.event_name != 'pull_request'

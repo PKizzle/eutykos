@@ -47,6 +47,13 @@ pub struct SnapshotterSection {
     /// Clean up state on graceful shutdown.
     #[serde(default)]
     pub cleanup_on_close: bool,
+    /// Idmap the mounts of user-namespaced containers (`hostUsers: false`)
+    /// from the `containerd.io/snapshot/{uid,gid}mapping` labels instead of
+    /// letting containerd chown a copy of the image. Turn it on together with
+    /// `capabilities = ["remap-ids"]` in containerd's
+    /// `[proxy_plugins.nydus]` entry, never alone.
+    #[serde(default)]
+    pub remap_ids: bool,
 
     #[serde(default)]
     pub daemon: DaemonConfig,
@@ -125,6 +132,7 @@ impl Default for SnapshotterSection {
             root: default_root(),
             address: default_address(),
             cleanup_on_close: false,
+            remap_ids: false,
             daemon: DaemonConfig::default(),
             fs_driver_policy: FsDriverSelectionPolicy::default(),
             fs_drivers: default_fs_drivers(),
@@ -455,6 +463,8 @@ pub enum ConfigError {
         value: String,
         reason: String,
     },
+    #[error("invalid [snapshotter.cache].zstd_cursor_memory value {value:?}: {reason}")]
+    InvalidZstdCursorMemory { value: String, reason: String },
     #[error("[snapshotter.daemon].startup_timeout_secs must be positive")]
     InvalidDaemonStartupTimeout,
     #[error("invalid [snapshotter.cache].pending_fill_timeout_secs")]
@@ -505,6 +515,10 @@ pub struct DaemonConfig {
     /// the documented `FileDescriptorStoreMax=128`). 0 disables the warning.
     #[serde(default = "default_fdstore_warn_threshold")]
     pub fdstore_warn_threshold: usize,
+    /// After a fresh fanotify start of an auto-accelerated image, fill the chunks its access
+    /// profile lists in the background, one fill at a time per process (default false).
+    #[serde(default)]
+    pub warm_up: bool,
     /// Seconds a started daemon may take to reach RUNNING (default
     /// [`DEFAULT_DAEMON_STARTUP_TIMEOUT_SECS`]). Before READY it is also the bound systemd is
     /// asked to allow for each unit of startup progress: one mount swept, the snapshot store
@@ -692,40 +706,98 @@ pub struct CacheConfig {
     /// at least 1; unset is 10. Raise it when opens on the cache filesystem are slow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reopen_timeout_secs: Option<u64>,
-    /// Seconds `nydus-image node-view` may take for any bootstrap, before
-    /// `node_view_timeout_secs_per_mib` adds to it; at least 1. The build blocks the image's
-    /// first fanotify mount. Raise it on slow storage or a heavily loaded node.
-    #[serde(default = "default_node_view_timeout_secs")]
-    pub node_view_timeout_secs: u64,
-    /// Seconds added to `node_view_timeout_secs` per MiB of source bootstrap; 0 makes the
-    /// timeout flat. Raise it when large bootstraps time out.
-    #[serde(default = "default_node_view_timeout_secs_per_mib")]
-    pub node_view_timeout_secs_per_mib: u64,
+    /// CPU seconds `nydus-image node-view` may use for any bootstrap, before
+    /// `node_view_cpu_secs_per_mib` adds to it; at least 1, unset is 1. The build blocks the
+    /// image's first fanotify mount, and one that runs out is killed (`RLIMIT_CPU`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_view_cpu_secs: Option<u64>,
+    /// CPU seconds added to `node_view_cpu_secs` per started MiB of source bootstrap; unset is 6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_view_cpu_secs_per_mib: Option<u64>,
+    /// Deprecated wall-clock form of `node_view_cpu_secs`, read as CPU seconds when that is
+    /// unset: the build is single-threaded, so it never uses more CPU time than wall time, and a
+    /// value that let a build finish in time still does.
+    #[serde(default, skip_serializing)]
+    pub node_view_timeout_secs: Option<u64>,
+    /// Deprecated wall-clock form of `node_view_cpu_secs_per_mib`, read the same way.
+    #[serde(default, skip_serializing)]
+    pub node_view_timeout_secs_per_mib: Option<u64>,
+    /// Optional hard cap on the memory the decoders of single-frame zstd layers hold together
+    /// (`"64Mi"`, or `"max"`). Each blob gets its first decoder regardless, and at most
+    /// `[snapshotter.daemon] threads` decoders; more decoders let readers at different offsets
+    /// continue where they are instead of decoding again from the frame start. They start only
+    /// while the snapshotter's memory pressure is low, and within this cap when it is set.
+    /// Without memory pressure information (no PSI) they start only within this cap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zstd_cursor_memory: Option<String>,
 }
 
-fn default_node_view_timeout_secs() -> u64 {
-    30
-}
+/// Default of `node_view_cpu_secs`. A build of a 20 KiB bootstrap used 0.03 s of CPU on a
+/// Raspberry Pi 4 at its 2.1 GHz top clock, 0.14 s at its 400 MHz floor; `RLIMIT_CPU` counts
+/// whole seconds, and 1 is its smallest limit.
+const DEFAULT_NODE_VIEW_CPU_SECS: u64 = 1;
 
-fn default_node_view_timeout_secs_per_mib() -> u64 {
-    1
-}
+/// Default of `node_view_cpu_secs_per_mib`, from the slowest supported device. On a Raspberry
+/// Pi 4 at its 2.1 GHz top clock, bootstraps of 1.5, 12.8 and 17.6 MiB used at most 0.78, 0.83
+/// and 0.97 CPU seconds per MiB (three runs each). CPU time grows as the clock drops, and the
+/// Pi 4 may be clocked down to 400 MHz (thermal or under-voltage throttling): 0.97 * 2100 / 400
+/// = 5.1 s, rounded up. A Raspberry Pi 5 used at most 0.43 s per MiB at 2.6 GHz, 3.7 s at its
+/// 300 MHz floor.
+const DEFAULT_NODE_VIEW_CPU_SECS_PER_MIB: u64 = 6;
 
 impl CacheConfig {
-    /// How long `nydus-image node-view` may take for a source bootstrap of `size` bytes.
-    pub fn node_view_timeout(&self, size: u64) -> Duration {
-        Duration::from_secs(
-            (size >> 20)
-                .saturating_mul(self.node_view_timeout_secs_per_mib)
-                .saturating_add(self.node_view_timeout_secs),
-        )
+    /// CPU seconds `nydus-image node-view` may use for a source bootstrap of `size` bytes.
+    pub fn node_view_cpu_limit(&self, size: u64) -> u64 {
+        let base = self
+            .node_view_cpu_secs
+            .or(self.node_view_timeout_secs)
+            .unwrap_or(DEFAULT_NODE_VIEW_CPU_SECS);
+        let per_mib = self
+            .node_view_cpu_secs_per_mib
+            .or(self.node_view_timeout_secs_per_mib)
+            .unwrap_or(DEFAULT_NODE_VIEW_CPU_SECS_PER_MIB);
+        size.div_ceil(1 << 20)
+            .saturating_mul(per_mib)
+            .saturating_add(base)
     }
 
     /// A zero base would kill every build at once; any per-MiB value works.
-    fn validate_node_view_timeout(&self) -> Result<(), ConfigError> {
-        if self.node_view_timeout_secs == 0 {
+    fn validate_node_view_cpu_limit(&self) -> Result<(), ConfigError> {
+        let pairs = [
+            (
+                "node_view_timeout_secs",
+                self.node_view_timeout_secs,
+                "node_view_cpu_secs",
+                self.node_view_cpu_secs,
+            ),
+            (
+                "node_view_timeout_secs_per_mib",
+                self.node_view_timeout_secs_per_mib,
+                "node_view_cpu_secs_per_mib",
+                self.node_view_cpu_secs_per_mib,
+            ),
+        ];
+        for (old, old_value, new, new_value) in pairs {
+            match (old_value, new_value) {
+                (None, _) => {}
+                (Some(_), Some(_)) => {
+                    tracing::warn!(
+                        "[snapshotter.cache] ignoring the deprecated {old}; {new} is set"
+                    )
+                }
+                (Some(_), None) => tracing::warn!(
+                    "[snapshotter.cache] {old} is deprecated; read as {new}, a CPU time limit"
+                ),
+            }
+        }
+        let (field, base) = match (self.node_view_cpu_secs, self.node_view_timeout_secs) {
+            (Some(v), _) => ("node_view_cpu_secs", v),
+            (None, Some(v)) => ("node_view_timeout_secs", v),
+            (None, None) => return Ok(()),
+        };
+        if base == 0 {
             return Err(ConfigError::InvalidCacheTimeout {
-                field: "node_view_timeout_secs",
+                field,
                 value: 0,
                 reason: "must be at least 1 second".to_string(),
             });
@@ -750,8 +822,28 @@ impl Default for CacheConfig {
             borrow: false,
             pending_fill_timeout_secs: None,
             reopen_timeout_secs: None,
-            node_view_timeout_secs: default_node_view_timeout_secs(),
-            node_view_timeout_secs_per_mib: default_node_view_timeout_secs_per_mib(),
+            node_view_cpu_secs: None,
+            node_view_cpu_secs_per_mib: None,
+            node_view_timeout_secs: None,
+            node_view_timeout_secs_per_mib: None,
+            zstd_cursor_memory: None,
+        }
+    }
+}
+
+impl CacheConfig {
+    /// `zstd_cursor_memory` in bytes, `None` when unset; `"max"` is `u64::MAX`.
+    pub fn zstd_cursor_memory(&self) -> Result<Option<u64>, ConfigError> {
+        let Some(value) = &self.zstd_cursor_memory else {
+            return Ok(None);
+        };
+        let invalid = |reason: String| ConfigError::InvalidZstdCursorMemory {
+            value: value.clone(),
+            reason,
+        };
+        match crate::cgroup::normalize_memory_value(value).map_err(|e| invalid(format!("{e:#}")))? {
+            max if max == "max" => Ok(Some(u64::MAX)),
+            bytes => bytes.parse().map(Some).map_err(|e| invalid(format!("{e}"))),
         }
     }
 }
@@ -1653,6 +1745,7 @@ impl SnapshotterConfig {
         self.snapshotter.daemon.startup_timeout()?;
         self.snapshotter.cgroup.memory_controls()?;
         crate::retention::Policy::from_config(&self.snapshotter.cache)?;
+        self.snapshotter.cache.zstd_cursor_memory()?;
         self.snapshotter.auto_zran.peer_sidecar_wait()?;
         self.snapshotter.auto_zran.peer_sidecar_retry()?;
         let file_cache = crate::daemon::config_builder::file_cache_options(self);
@@ -1662,7 +1755,7 @@ impl SnapshotterConfig {
         file_cache
             .reopen_timeout()
             .map_err(ConfigError::InvalidReopenTimeout)?;
-        self.snapshotter.cache.validate_node_view_timeout()?;
+        self.snapshotter.cache.validate_node_view_cpu_limit()?;
         for rule in &self.snapshotter.referrer_trust.rules {
             crate::source::trust::validate_rule(rule).map_err(|source| {
                 ConfigError::InvalidReferrerTrustRule {
@@ -2813,6 +2906,29 @@ mirrors = ["https://mirror.example.test"]
     }
 
     #[test]
+    fn config_zstd_cursor_memory_is_parsed_and_validated() {
+        let parse = |cache: &str| -> SnapshotterConfig {
+            toml::from_str(&format!("[snapshotter]\n\n[snapshotter.cache]\n{cache}\n"))
+                .expect("parse")
+        };
+        let memory = |cache: &str| parse(cache).snapshotter.cache.zstd_cursor_memory();
+        assert_eq!(memory("").unwrap(), None);
+        assert_eq!(
+            memory("zstd_cursor_memory = \"64Mi\"").unwrap(),
+            Some(64 << 20)
+        );
+        assert_eq!(
+            memory("zstd_cursor_memory = \"max\"").unwrap(),
+            Some(u64::MAX)
+        );
+        let config = parse("zstd_cursor_memory = \"lots\"");
+        assert!(matches!(
+            config.validate(),
+            Err(ConfigError::InvalidZstdCursorMemory { .. })
+        ));
+    }
+
+    #[test]
     fn config_pending_fill_timeout_is_parsed_and_validated() {
         let parse = |cache: &str| -> SnapshotterConfig {
             toml::from_str(&format!("[snapshotter]\n\n[snapshotter.cache]\n{cache}\n"))
@@ -2862,53 +2978,55 @@ mirrors = ["https://mirror.example.test"]
     }
 
     #[test]
-    fn config_node_view_timeout_is_parsed_validated_and_derived() {
+    fn config_node_view_cpu_limit_is_parsed_validated_and_derived() {
         let parse = |cache: &str| -> SnapshotterConfig {
             toml::from_str(&format!("[snapshotter]\n\n[snapshotter.cache]\n{cache}\n"))
                 .expect("parse")
         };
         let mib = 1 << 20;
         let config = parse("");
-        assert_eq!(config.snapshotter.cache.node_view_timeout_secs, 30);
-        assert_eq!(config.snapshotter.cache.node_view_timeout_secs_per_mib, 1);
-        assert_eq!(
-            config.snapshotter.cache.node_view_timeout(0),
-            Duration::from_secs(30)
-        );
-        assert_eq!(
-            config.snapshotter.cache.node_view_timeout(5 * mib + 1),
-            Duration::from_secs(35)
-        );
+        let cache = &config.snapshotter.cache;
+        assert_eq!(cache.node_view_cpu_limit(0), 1);
+        // Every started MiB counts.
+        assert_eq!(cache.node_view_cpu_limit(1), 7);
+        assert_eq!(cache.node_view_cpu_limit(5 * mib + 1), 37);
         config.validate().unwrap();
 
-        let config = parse("node_view_timeout_secs = 120\nnode_view_timeout_secs_per_mib = 4");
+        let config = parse("node_view_cpu_secs = 120\nnode_view_cpu_secs_per_mib = 4");
         config.validate().unwrap();
-        assert_eq!(
-            config.snapshotter.cache.node_view_timeout(5 * mib),
-            Duration::from_secs(140)
-        );
-        let config = parse("node_view_timeout_secs_per_mib = 0");
+        assert_eq!(config.snapshotter.cache.node_view_cpu_limit(5 * mib), 140);
+        let config = parse("node_view_cpu_secs_per_mib = 0");
         config.validate().unwrap();
-        assert_eq!(
-            config.snapshotter.cache.node_view_timeout(5 * mib),
-            Duration::from_secs(30)
-        );
+        assert_eq!(config.snapshotter.cache.node_view_cpu_limit(5 * mib), 1);
+
+        // The deprecated wall-clock keys are read as CPU seconds, and the new keys win.
+        let config = parse("node_view_timeout_secs = 30\nnode_view_timeout_secs_per_mib = 2");
+        config.validate().unwrap();
+        assert_eq!(config.snapshotter.cache.node_view_cpu_limit(5 * mib), 40);
+        let config = parse("node_view_timeout_secs = 30\nnode_view_cpu_secs = 3");
+        config.validate().unwrap();
+        assert_eq!(config.snapshotter.cache.node_view_cpu_limit(mib), 9);
 
         // Huge values saturate instead of overflowing.
         let config = parse(&format!(
-            "node_view_timeout_secs = {max}\nnode_view_timeout_secs_per_mib = {max}",
+            "node_view_cpu_secs = {max}\nnode_view_cpu_secs_per_mib = {max}",
             max = i64::MAX
         ));
         config.validate().unwrap();
         assert_eq!(
-            config.snapshotter.cache.node_view_timeout(u64::MAX),
-            Duration::from_secs(u64::MAX)
+            config.snapshotter.cache.node_view_cpu_limit(u64::MAX),
+            u64::MAX
         );
 
-        assert!(matches!(
-            parse("node_view_timeout_secs = 0").validate(),
-            Err(ConfigError::InvalidCacheTimeout { .. })
-        ));
+        for zero in ["node_view_cpu_secs = 0", "node_view_timeout_secs = 0"] {
+            assert!(
+                matches!(
+                    parse(zero).validate(),
+                    Err(ConfigError::InvalidCacheTimeout { .. })
+                ),
+                "{zero}"
+            );
+        }
     }
 
     #[test]

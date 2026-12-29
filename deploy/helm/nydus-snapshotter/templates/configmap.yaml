@@ -16,6 +16,7 @@ data:
     root = {{ .Values.config.root | quote }}
     address = {{ .Values.config.address | quote }}
     fs_driver_policy = "auto"
+    remap_ids = {{ .Values.userNamespaces.remapIds }}
 
     [snapshotter.daemon]
     log_level = {{ .Values.config.logLevel | quote }}
@@ -32,6 +33,12 @@ data:
     {{- end }}
     {{- if not (kindIs "invalid" .Values.config.reopenTimeoutSecs) }}
     reopen_timeout_secs = {{ int .Values.config.reopenTimeoutSecs }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .Values.config.nodeViewCpuSecs) }}
+    node_view_cpu_secs = {{ int .Values.config.nodeViewCpuSecs }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .Values.config.nodeViewCpuSecsPerMib) }}
+    node_view_cpu_secs_per_mib = {{ int .Values.config.nodeViewCpuSecsPerMib }}
     {{- end }}
     {{- if not (kindIs "invalid" .Values.config.nodeViewTimeoutSecs) }}
     node_view_timeout_secs = {{ int .Values.config.nodeViewTimeoutSecs }}

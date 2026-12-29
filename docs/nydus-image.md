@@ -10,7 +10,7 @@ Physically, RAFS bootstrap/meta blobs can be stored as separate files, or inline
 Therefore, a RAFS file system may consist of the following parts:
 - a blob file containing both RAFS metadata and data
 - a blob file containing RAFS metadata, and one or more blob files for RAFS data
-- a blob file containing RAFS metadata, and one or more blob files for RAFS data, and associated targz files for RAFS ZRAN mode.
+- a blob file containing RAFS metadata, and one or more blob files for RAFS data, and the associated original layers if the image has original-layer data.
 
 ## Installation
 
@@ -20,13 +20,13 @@ Get latest `nydus-image` binary from [release](https://github.com/PKizzle/eutyko
 
 The `nydus-image create` subcommand creates a RAFS filesystem or a layer of Nydus image from a tar file or from a directory.
 
-RAFS filesystem/Nydus image has three modes: Native, Zran and Tarfs. Each mode has different features and may be used for different scenarios.
+`nydus-image create` writes the RAFS format (RAFS v6). The file data of a RAFS filesystem/Nydus image can be in three places: in new Nydus blobs (repacked data, the native mode), in the original OCI layers (original-layer data, the zran mode), or in an uncompressed layer tar (tarfs). Each has different features and may be used for different scenarios.
 
-|  Mode  |    Blobs in Registry    |       Local Cache File        | Runtime Integrity | Lazy-loading | Chunk Dedup | Encryption | OCIv1 Compatible |
+|  Data  |    Blobs in Registry    |       Local Cache File        | Runtime Integrity | Lazy-loading | Chunk Dedup | Encryption | OCIv1 Compatible |
 |:------:|:-----------------------:|:-----------------------------:|:-----------------:|:------------:|:-----------:|:----------:|:----------------:|
 | Tarfs  |    tar.gz / tar.zst     |       nydus.meta & tar        |     Optional      |      No      |         No          |     No     |       Yes        |
-| Zran   |   tar.gz & nydus.meta   | nydus.meta & nydus.data.cache |        Yes        |     Yes      |      Yes       |     No     |       Yes        |
-| Native | nydus.data & nydus.meta | nydus.meta & nydus.data.cache |       Yes         |      Yes     |     Yes      |    Yes     |        No        | 
+| Original-layer | tar.gz / tar.zst / tar & nydus.meta | nydus.meta & nydus.data.cache |        Yes        |     Yes      |      Yes       |     No     |       Yes        |
+| Repacked | nydus.data & nydus.meta | nydus.meta & nydus.data.cache |       Yes         |      Yes     |     Yes      |    Yes     |        No        | 
 
 ### Specify Data Blob Output Path
 
@@ -36,7 +36,7 @@ There are two ways to specify where to save the resulting data blob:
 
 - Specify a directory with `-D/--blob-dir BLOB_DIR`. `nydus-image` will use the sha256 digest of the resulting data blob as the filename, concatenated to the directory path. This is useful when you don't want to set a custom name or you are building a layered nydus image. Please create `BLOB_DIR` before executing the command.
 
-### Build RAFS Filesystem in Native Mode from a Directory
+### Build RAFS Filesystem with Repacked Data from a Directory
 ```shell
 nydus-image create -t dir-rafs \
   -D /path/to/output/directory \
@@ -61,7 +61,7 @@ data blobs: ["e9d3d45f6ad9f647cc1a2e2f699a46f553ce87b1136026d53d474c6142f80763"]
 -rw-r--r-- 1 root root 20480 3月  29 16:34 f62a7e668c7f306655233367f8b6e4073d7fa94a6f57826069db3e745e2fd327
 ```
 
-### Build RAFS Filesystem in Native Mode with Inlined Metadata from a Directory
+### Build RAFS Filesystem with Repacked Data and Inlined Metadata from a Directory
 ```shell
 nydus-image create -t dir-rafs \
   --blob-inline-meta \
@@ -77,7 +77,7 @@ data blobs: ["903c62564da0cb18997a4d4c40f25d73c0ab9baef2177f9030d5e0c06ac26fa4"]
 -rw-r--r-- 1 root root 80171 3月  29 16:36 903c62564da0cb18997a4d4c40f25d73c0ab9baef2177f9030d5e0c06ac26fa4
 ```
 
-### Build RAFS Filesystem in Native Mode from a tar.gz File
+### Build RAFS Filesystem with Repacked Data from a tar.gz File
 ```shell
 nydus-image create -t targz-rafs \
   -D /path/to/output/directory \
@@ -93,7 +93,7 @@ data blobs: ["d3bb8a2cdb6778cbdc31d97be88ef00217d29e4c119f41ef0a4d9f202088d813"]
 -rw-r--r-- 1 root root 58152 3月  29 16:40 d3bb8a2cdb6778cbdc31d97be88ef00217d29e4c119f41ef0a4d9f202088d813
 ```
 
-### Build RAFS Filesystem in Zran Mode from a tar.gz File
+### Build RAFS Filesystem with Original-Layer Data (Zran) from a tar.gz File
 
 `targz-ref` references the source tarball in place. It accepts gzip (zran contexts), uncompressed
 tar, and zstd: zstd contexts start at frame boundaries, so multi-frame layers (zstd:chunked, the
@@ -201,7 +201,7 @@ data blobs: ["9e50ae5ac02b2ef6ffb86075720e49d95d8240eed4717dd8ac9c68cadba00762"]
 -rw-r--r-- 1 root root 20480 3月  29 17:02 df01f389850b79cd5a6ca6db98495bb457aa0821b0558351c55537551322fb96
 ```
 
-`--inode-share-fingerprint` (RAFS v6) writes a content fingerprint on every non-empty regular
+`--inode-share-fingerprint` (RAFS only) writes a content fingerprint on every non-empty regular
 file, for the EROFS `inode_share` mount option (Linux 7.0+): mounts sharing a `domain_id` then
 share one page cache for files with equal fingerprints. The fingerprint is a SHA-256 over a scheme
 tag, the chunk digest algorithm, the file size and each chunk's size and digest, which
@@ -213,14 +213,15 @@ yourself in one domain: a forged fingerprint makes another image's file read thi
 
 ### Node view
 
-`nydus-image node-view -B <view> <bootstrap>` writes the node view of any RAFS v6 bootstrap: the
+`nydus-image node-view -B <view> <bootstrap>` writes the node view of any RAFS bootstrap: the
 same tree, xattrs and chunk table, laid out at 4 KiB blocks with device slots sized for them, and
 a fingerprint (scheme as above) on each regular file the kernel provably reads through exactly
 its own chunk-table chunks, computed from those chunks. Fingerprints the source carries are never
 read: RAFS readers skip long-prefix xattrs, the only form a fingerprint has on disk. Only the
-bootstrap is read, never layer data. A v5, tarfs or encrypted source, or one whose chunks do not
-start on 4 KiB boundaries, fails. The snapshotter mounts every fanotify image through its view;
-see [nydus-fanotify.md](nydus-fanotify.md).
+bootstrap is read, never layer data. A legacy RAFS (RAFS v5), tarfs or encrypted source, or one whose chunks do not
+start on 4 KiB boundaries, fails. The snapshotter mounts a fanotify image
+through its view when page cache sharing is enabled, or when the image's own bootstrap does not suit
+a kernel mount; see [nydus-fanotify.md](nydus-fanotify.md#which-images-share-and-when).
 
 ### Layer apply model
 
@@ -234,7 +235,7 @@ the lower layers. Two consequences shape the rules:
   file; lower symlinks are never followed when a path is resolved.
 
 Per-layer conversion therefore marks every directory it synthesizes for a missing parent (`IMPLICIT_DIR`:
-in RAFS v5 an inode flag, in RAFS v6 a table of nids referenced from the extended superblock; the marker is
+in legacy RAFS an inode flag, in RAFS a table of nids referenced from the extended superblock; the marker is
 never visible in a mounted filesystem). The merge applies three cases to such a directory:
 
 | upper synthesized directory over | result |

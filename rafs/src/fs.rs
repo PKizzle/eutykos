@@ -213,13 +213,13 @@ impl Rafs {
         if rafs.metadata().is_v6() {
             if cache_cfg.cache_type != "blobcache" && cache_cfg.cache_type != "filecache" {
                 return Err(RafsError::Configure(
-                    "Rafs v6 must have local blobcache configured".to_string(),
+                    "RAFS (RAFS v6) must have local blobcache configured".to_string(),
                 ));
             }
 
             if rafs_cfg.validate {
                 return Err(RafsError::Configure(
-                    "Rafs v6 doesn't support integrity validation yet".to_string(),
+                    "RAFS (RAFS v6) doesn't support integrity validation yet".to_string(),
                 ));
             }
         }
@@ -840,7 +840,7 @@ impl FileSystem for Rafs {
                     )?;
                     let new_cnt = io_vecs.iter().fold(0, |s, d| s + d.len());
                     trace!(
-                        "amplify RAFS v5 read from {} to {} chunks",
+                        "amplify legacy RAFS read from {} to {} chunks",
                         orig_cnt, new_cnt
                     );
                 }

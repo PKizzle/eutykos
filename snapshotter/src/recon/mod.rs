@@ -348,7 +348,7 @@ impl Reconciler {
         if submitted > 0 {
             debug!(
                 profiles = submitted,
-                "recon: re-submitted persisted prefetch profiles to the optimize stage"
+                "recon: re-submitted persisted access profiles to the optimize stage"
             );
         }
     }

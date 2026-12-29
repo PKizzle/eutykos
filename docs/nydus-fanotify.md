@@ -1,6 +1,6 @@
 # On-demand mounts with fanotify pre-content hooks
 
-Eutykos serves RAFS v6 images on demand by mounting them as in-kernel **EROFS** filesystems and
+Eutykos serves RAFS (RAFS v6) images on demand by mounting them as in-kernel **EROFS** filesystems and
 filling blob data lazily through **`fanotify` pre-content** events. This replaces the deprecated
 EROFS + `fscache` (`cachefiles`) on-demand path, which has been removed.
 
@@ -109,6 +109,31 @@ cannot be revoked without serving a hole: it is logged as an error with blob and
 bytes stay served until the image is mounted again. On-disk corruption of a verified, unmarked
 blob therefore needs a remount.
 
+A punched chunk must be re-marked on every group that serves the cache file, and a handler can
+re-mark only its own. Another mount of the same file (standalone daemons sharing a cache dir; the
+snapshotter gives every image its own) could have opened it unmarked, or its group could have
+dropped its mark once that blob was complete, and it would read the hole as zeros. So every mount
+enters itself in the file's mount registry (`<blob_id>.blob.data.mount-<unique mount id>`, holding
+the mountpoint) before it opens the file, and each handler serving it keeps that entry locked shared.
+A revocation locks the registry (`<blob_id>.blob.data.mounts.lock`) through its punch and does not
+punch while any other mount's entry is live: still held by a handler, or naming a mount still at
+its mountpoint, as during a takeover (a pending entry, whose mount never got its id named, by any
+mount there). A mount made meanwhile re-checks under the same lock, from the chunk map's bitmap
+that every process shares, and marks a blob that is no longer complete and verified. Entries of
+mounts that are gone are removed. A takeover enters its mount once its workers run, so a held
+registry lock never keeps the inherited queue waiting.
+
+Each process counts the chunks it has not seen ready, and another process revoking a chunk clears
+its bit without that count. So the count only ever says "not complete"; "complete" (for the
+completeness check, the fill's shortcut over a complete map, and the verified record) is read from
+the bitmap.
+
+Trade-offs, both towards not punching: a daemon that dies without a successor leaves its mount
+live, and its entry with it, so no other daemon revokes a chunk of that cache file until the mount
+goes; and a mount that opens a blob unmarked deletes `.marked-mount`, so no handler revokes that
+blob's chunks until it is mounted again marked. The registry assumes every mount of the file is
+made by a release that has it, in one mount namespace.
+
 When every ready chunk has passed, the chunk map header records the file as verified, which
 `BlobObject::is_data_verified` and `FanotifyHandler::is_blob_verified` report (one `fstat` and a few
 atomic loads). The record holds only while the header's count of ready chunks matches the bitmap
@@ -178,19 +203,21 @@ not yet expose the pre-content API).
 
 ## On-disk layout
 
-The staging directory passed to the daemon contains the bootstrap and the (initially sparse) data
-blobs. The blob files must be the same files the EROFS mount reads, i.e. the blob cache's working
-directory is the staging directory:
+The staging directory passed to the daemon contains the bootstrap and the (initially sparse) cache
+files of the data blobs: the blob cache's working directory is the staging directory. The daemon
+links each cache file to a device file `blob_<i>`, numbered by the blob's position in the image, so
+the EROFS mount reads the same file the cache fills:
 
 ```
 <blob_dir>/
-├── bootstrap          # RAFS v6 metadata (fully materialized)
-├── blob_<sha256-a>    # sparse data blob, filled on demand
-├── blob_<sha256-b>
+├── bootstrap          # RAFS metadata (fully materialized)
+├── <blob_id>.blob.data # sparse cache file of a data blob, filled on demand
+├── blob_0             # hard link to the first blob's cache file, opened by EROFS
+├── blob_1
 └── …
 ```
 
-The bootstrap is always present; only `blob_*` files are filled lazily.
+The bootstrap is always complete; only the cache files are filled lazily.
 
 ## Running the daemon
 
@@ -202,7 +229,8 @@ nydusd \
   --config /etc/nydus/nydusd-config.toml
 ```
 
-- `--fanotify <blob_dir>` — staging directory holding `bootstrap` + `blob_*`.
+- `--fanotify <blob_dir>` — staging directory holding `bootstrap`; the cache and device files are
+  created there.
 - `--fanotify-mountpoint <path>` — where the EROFS filesystem is mounted.
 - `--fanotify-threads <n>` — number of worker threads draining fanotify events.
 
@@ -218,7 +246,7 @@ any of these holds:
 
 - a `containerd.io/snapshot/nydus-fs-driver` label asks for another driver. The label is kept in
   the daemon record, so a restarted daemon keeps the driver `Prepare` gave it;
-- its bootstrap is RAFS v5, which EROFS cannot mount. RAFS v5 is
+- its bootstrap is legacy RAFS (RAFS v5), which EROFS cannot mount. Legacy RAFS is
   [deprecated](./nydusify-rust.md#rafs-v5-is-deprecated);
 - its EROFS block size exceeds the host page size;
 - it has data blobs but no EROFS device table;
@@ -277,8 +305,9 @@ no remount, no unanswered event (`DaemonSupervisor::heal_daemons_missing_auth`).
 with credentials is never touched, so refreshing them churns nothing. FUSE daemons have no
 equivalent: their registry credentials are part of the RAFS mount command, which the snapshotter
 does not replace under a live FUSE mount, so a FUSE daemon started without credentials keeps failing until it
-is restarted. When sharing is enabled they are mounted through a node view of their bootstrap
-and share pages like any other fanotify image (see [Page cache sharing](#page-cache-sharing)).
+is restarted. A pulled image on fanotify is mounted through a node view of its
+bootstrap when sharing is enabled, and then shares pages like any other fanotify image, or when its
+own bootstrap does not suit a kernel mount (see [Page cache sharing](#page-cache-sharing)).
 
 A process that dies between reading a permission event and answering it (`kill -9`, an abort,
 the OOM killer) leaves the event on the group, which systemd's fd store keeps alive, and its reader
@@ -372,7 +401,7 @@ host below. A page-sized block size is supported as well:
 | 64 KiB | `4096`, `16384`, `65536` | some aarch64 / ppc64le distros |
 
 A single `nydusd` / `nydus-image` binary handles all three at runtime; the size is recorded in the
-RAFS v6 superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
+RAFS superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
 each device table entry to cover its whole blob, since the kernel locates data only through block
 addresses. `runtime-test.sh` and `export-block-test.sh` take `BLOCK_SIZE=` to verify a block size
 in the kernel.
@@ -506,6 +535,22 @@ A retained cache is trusted no more than any cache a stopped daemon left behind 
 validation](#fill-validation)): unless it still reads as verified, its ready chunks are checked
 again while serving goes on.
 
+## Warm-up
+
+With `[snapshotter.daemon] warm_up = true` (off by default), a fresh fanotify start of an
+auto-accelerated image that has an access profile (`prefetch-profiles/`, written when the access
+tracer settles) starts one `fanotify-warmup` thread per handler once the mount is up. It resolves
+the profile's paths in the staged bootstrap, skips paths the image does not have and files it
+already visited, and fills their chunks: blobs in the order the profile first reaches them, each
+blob's ranges by offset (one forward pass over a single-frame zstd layer), at most 1 MiB per fill.
+It fills through the same validating `fetch_range_uncompressed` as the event path, under the
+blob's shared `io_lock`, so a reader that meets a chunk it is filling waits for that fill, and a
+blob it completes drops its mark. One warm-up fill runs at a time in the process. It never reads
+the group or answers an event; `stop_workers` joins it, and it ends at the next range once the
+handler stops or fails. A fill error is logged and skipped; a panic fails the handler, as on the
+event path. Restored, healed and taken-over handlers and daemons rebuilt at startup do not warm up.
+Metrics: `nydus_snapshotter_fanotify_warmup_bytes_total`, `..._warmup_failures_total`.
+
 ## Borrowing
 
 Every image keeps its own cache file per data blob: `daemons/<slug>/stage/<blob id>.blob.data` on
@@ -584,7 +629,7 @@ while keeping the file size so later accesses re-fetch on demand.
 ## Runtime verification
 
 [`misc/fanotify/runtime-test.sh`](../misc/fanotify/runtime-test.sh) is an end-to-end test: it builds
-a RAFS v6 image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
+a RAFS image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
 inode, mounts via `nydusd --fanotify`, reads files back, and asserts the `sha256` matches the source
 (and that the sparse cache file gained allocated blocks, proving the bytes were fetched on demand).
 It needs root (for `mount(2)`), kernel ≥ 6.14, and a non-tmpfs work dir:
@@ -635,13 +680,14 @@ origin, through a **node view** of its bootstrap (`nydus-image node-view`, see
 - **Computed where:** on the node, from the bootstrap alone (no layer data is read), in a
   subprocess confined like the auto-accel converter (`[snapshotter.auto_zran]` `nydus_image`,
   `sandbox`) that may write only a scratch dir, never the cache files beside it. It runs at
-  normal priority, since the image's first mount waits for it, and is killed after
-  `[snapshotter.cache]` `node_view_timeout_secs` (default 30) plus
-  `node_view_timeout_secs_per_mib` (default 1) per MiB of source bootstrap; see
+  normal priority, since the image's first mount waits for it, and is killed once it has used
+  `[snapshotter.cache]` `node_view_cpu_secs` (default 1) plus `node_view_cpu_secs_per_mib`
+  (default 6) CPU seconds per started MiB of source bootstrap, or no CPU for the kernel's hung-task
+  threshold; a failed build runs again in the background for the image's next start; see
   [operations.md](operations.md#timeouts-of-the-fanotify-path). The snapshotter then trusts nothing the subprocess claims: it
   recomputes every fingerprint from the view's chunk table and compares it with the xattr each
   inode stores (`kernel_layout::check_node_view`), and discards the view on any difference. The
-  view is a RAFS v6 bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
+  view is a RAFS bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
   mount source (padded to the page size as usual).
 - **What is computed:** for each regular file, SHA-256 over a scheme tag, the chunk digest
   algorithm, the file size and each chunk's size and digest, taken from the view's chunk table.
@@ -670,7 +716,7 @@ chunk digest (SHA-256 or BLAKE3) and SHA-256 being collision resistant.
 ### Which images share, and when
 
 Every image served through fanotify: auto-accel images built on this node or fetched from a peer,
-and nydus images pulled from a registry. RAFS v5 images take FUSE and never share. A view is built
+and nydus images pulled from a registry. Legacy RAFS images take FUSE and never share. A view is built
 only when sharing is enabled (below), or when the image's own block size exceeds the page size or
 its chunk addresses a kernel would misread at its own block size: such an image is served through
 fanotify when its 4 KiB view passes the checks (the view built for that decision is the one

@@ -1,6 +1,6 @@
-# Failover and Upgrade (containerd-nydus v3)
+# Failover and Upgrade (containerd-nydus)
 
-The v3 snapshotter (`containerd-nydus`) is a **single binary**: nydusd runs in-process as a
+The snapshotter (`containerd-nydus`) is a **single binary**: nydusd runs in-process as a
 library, so there is no separate nydusd process to babysit and no two-process handoff protocol.
 "Failover" therefore means surviving a crash or restart of the snapshotter process itself —
 running containers must keep their rootfs mounts working while the process bounces.
