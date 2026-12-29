@@ -3437,7 +3437,15 @@ impl DaemonSupervisor {
         let daemon_root = self.daemons_root().join(slug);
         let mountpoint = daemon_root.join("mnt");
         let cache_dir = self.config.snapshotter.cache.work_dir.join(slug);
-        fs::create_dir_all(&mountpoint)?;
+        // Nobody serves the preserved mount yet, so nothing may `stat` it the way std does on
+        // glibc: that asks for the birth time, which the kernel requests from the daemon.
+        // `create_dir_all` would, for a directory that exists.
+        fs::create_dir_all(&daemon_root)?;
+        if let Err(e) = fs::create_dir(&mountpoint)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e.into());
+        }
         fs::create_dir_all(&cache_dir)?;
         if let Ok(backend) = build_backend_config(&self.config, &parsed, None) {
             self.write_borrow_identity(&cache_dir, &backend);
@@ -6616,11 +6624,11 @@ mod tests {
         let digest = source_digest(&src).unwrap();
         let rebuilt = rebuilt_view_path(&stage, &digest);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while !rebuilt.exists() {
+        // The rebuild thread counts a view after it has moved it into place.
+        while !rebuilt.exists() || view_rebuild_counts().0 <= built {
             assert!(Instant::now() < deadline, "no background rebuild");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(view_rebuild_counts().0 > built);
         assert_eq!(run_count(), 2);
         // The staged copy a live mount would read is untouched.
         assert_eq!(fs::read(&staged).unwrap(), mounted.0);

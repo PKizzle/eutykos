@@ -23,6 +23,7 @@ use nix::fcntl::{fcntl, FcntlArg, FdFlag, OFlag};
 use nix::mount::{mount, umount2, MntFlags, MsFlags};
 use nix::poll::{poll, PollFd, PollFlags};
 use nix::sys::epoll::{epoll_ctl, EpollEvent, EpollFlags, EpollOp};
+use nix::sys::stat::stat;
 use nix::unistd::{getgid, getuid, read};
 
 use super::{
@@ -81,7 +82,10 @@ impl FuseSession {
         let dest = mountpoint
             .canonicalize()
             .map_err(|_| SessionFailure(format!("invalid mountpoint {mountpoint:?}")))?;
-        if !dest.is_dir() {
+        // NYDUS LOCAL PATCH: not `Path::is_dir`, which on glibc also asks for the birth time. The
+        // kernel requests that from the FUSE daemon, and none answers yet when `dest` is a mount
+        // this session takes over.
+        if !stat(&dest).is_ok_and(|s| s.st_mode & libc::S_IFMT == libc::S_IFDIR) {
             return Err(SessionFailure(format!("{dest:?} is not a directory")));
         }
 
