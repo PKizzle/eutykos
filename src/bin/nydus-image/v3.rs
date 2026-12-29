@@ -24,7 +24,7 @@ fn refuse(matches: &ArgMatches, options: &[(&str, Option<&str>, &str)]) -> Resul
                 && matches!(matches.try_get_one::<String>(name), Ok(value)
                     if value.map(String::as_str) == *implied))
         {
-            bail!("--{name} does not apply to the v3 format: {reason}");
+            bail!("--{name} does not apply to the chunk-group format: {reason}");
         }
     }
     Ok(())
@@ -37,7 +37,9 @@ pub(crate) fn refuse_image(command: &str, matches: &ArgMatches) -> Result<()> {
         if let Ok(Some(path)) = matches.try_get_one::<String>(arg)
             && v3::is_v3(Path::new(path)).unwrap_or(false)
         {
-            bail!("{path} is an image in the v3 format, which `{command}` does not support");
+            bail!(
+                "{path} is an image in the chunk-group format (upstream's Nydus v3), which `{command}` does not support"
+            );
         }
     }
     Ok(())
@@ -88,7 +90,7 @@ pub(crate) fn create(matches: &ArgMatches, build_info: &BuildTimeInfo) -> Result
         ConversionType::DirectoryToRafs => Command::ensure_directory(&source)?,
         ConversionType::TarToRafs | ConversionType::TargzToRafs => Command::ensure_file(&source)?,
         other => bail!(
-            "conversion type `{other}` does not apply to the v3 format, use dir-rafs, tar-rafs or \
+            "conversion type `{other}` does not apply to the chunk-group format, use dir-rafs, tar-rafs or \
              targz-rafs"
         ),
     }
@@ -130,7 +132,7 @@ pub(crate) fn create(matches: &ArgMatches, build_info: &BuildTimeInfo) -> Result
         None
     };
     let output = v3::build_layer(&mut ctx, standalone).context("build failed")?;
-    info!("successfully built v3 layer: \n{output}");
+    info!("successfully built chunk-group format layer: \n{output}");
     OutputSerializer::dump(matches, output, build_info, compressor, v3::FS_VERSION)
 }
 
@@ -174,7 +176,7 @@ pub(crate) fn check(matches: &ArgMatches, build_info: &BuildTimeInfo, path: &Pat
     let report =
         v3::check(path, blob_dir).with_context(|| format!("failed to check {}", path.display()))?;
     outln!(
-        "v3 image metadata is valid, {} inodes, referenced data blobs: ",
+        "chunk-group format image metadata is valid, {} inodes, referenced data blobs: ",
         report.inodes
     );
     for (index, blob) in report.blobs.iter().enumerate() {
@@ -219,7 +221,7 @@ pub(crate) fn optimize(
     let blob_storage = ArtifactStorage::FileDir((blob_dir.to_path_buf(), String::new()));
     let output = v3::optimize(bootstrap, &files, backend.as_ref(), blob_storage, target)
         .context("failed to optimize the image")?;
-    info!("successfully optimized v3 image: \n{output}");
+    info!("successfully optimized chunk-group format image: \n{output}");
     OutputSerializer::dump(matches, output, build_info, "", v3::FS_VERSION)
 }
 
@@ -249,7 +251,7 @@ pub(crate) fn inspect(matches: &ArgMatches, bootstrap: &Path) -> Result<()> {
     let request = matches.get_one::<String>("request").map(String::as_str);
     ensure!(
         request == Some("prefetch"),
-        "{} is an image in the v3 format, for which `inspect` only supports `--request prefetch`",
+        "{} is an image in the chunk-group format (upstream's Nydus v3), for which `inspect` only supports `--request prefetch`",
         bootstrap.display()
     );
     let blob_dir = matches

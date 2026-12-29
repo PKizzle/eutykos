@@ -152,15 +152,15 @@ separate single-platform runs, and those are left alone.
 > index, and the compat feature lives here under `--attach-oci-manifest` instead. If you are
 > migrating scripts from the Go tool, `--merge-platform` does not do what it did there.
 
-## Images in the v3 format
+## Images in the chunk-group format
 
-`--fs-version 7` publishes an image in the format of upstream Nydus v3, which upstream's snapshotter
-and tools read. The default stays RAFS v6.
+`--fs-version 7` publishes an image in the chunk-group format, the format of upstream's Nydus v3,
+which upstream's snapshotter and tools read. The default stays RAFS (RAFS v6).
 
 ```shell
 nydusify convert \
   --source myregistry/repo:tag \
-  --target myregistry/repo:tag-v3 \
+  --target myregistry/repo:tag-chunk-group \
   --fs-version 7 --all-platforms --merge-platform
 ```
 
@@ -178,9 +178,9 @@ The image has the shape upstream's converter gives it:
 verifies all digests, the copies of the chunk tables, and the diff ids. `copy` handles it like any
 other image.
 
-A v3 image has a tag of its own. Nothing in an index tells it from an ordinary OCI image, so
+An image in the chunk-group format has a tag of its own. Nothing in an index tells it from an ordinary OCI image, so
 `--attach-oci-manifest` is refused with `--fs-version 7`, and refuses to add a RAFS image to a tag
-that holds a v3 one. `--oci-ref` and `--with-referrer` do not apply to the format.
+that holds one in the chunk-group format. `--oci-ref` and `--with-referrer` do not apply to the format.
 `commit` and `chunkdict generate` take RAFS images only.
 
 ## Converting between formats
@@ -192,17 +192,17 @@ result.
 ```shell
 nydusify convert \
   --source myregistry/repo:tag-nydus \
-  --target myregistry/repo:tag-v3 \
+  --target myregistry/repo:tag-chunk-group \
   --fs-version 7
 ```
 
-| source | to OCI: `--reverse` | to RAFS v6: `--fs-version 6` (default) | to zran: `--oci-ref` | to v3: `--fs-version 7` |
+| source | to OCI: `--reverse` | to RAFS, repacked: `--fs-version 6` (default) | to RAFS, original-layer data: `--oci-ref` | to the chunk-group format: `--fs-version 7` |
 |---|---|---|---|---|
 | OCI | refused, it is one | all files | all files, refers to the original layers | all files |
-| zran, or a dual image (`--attach-oci-manifest`) | the **original** layers, byte-identical | as from OCI | as from OCI | as from OCI |
-| v3 | all layers with their whiteouts, **new digests** | all files, merged from those layers | refused | all files, layer by layer |
-| RAFS v5 or v6 | all files in **one** layer, new digests | all files in one layer | refused | all files in one layer |
-| RAFS v6 whose blobs carry a layer bootstrap (Go nydusify) | all layers with their whiteouts, new digests | all files, merged from those layers | refused | all files, layer by layer |
+| RAFS with original-layer data, or a dual image (`--attach-oci-manifest`) | the **original** layers, byte-identical | as from OCI | as from OCI | as from OCI |
+| chunk-group format | all layers with their whiteouts, **new digests** | all files, merged from those layers | refused | all files, layer by layer |
+| RAFS with repacked data, or legacy RAFS (RAFS v5) | all files in **one** layer, new digests | all files in one layer | refused | all files in one layer |
+| RAFS whose blobs carry a layer bootstrap (Go nydusify) | all layers with their whiteouts, new digests | all files, merged from those layers | refused | all files, layer by layer |
 
 "All files" means content, mode, owner, xattrs, times, hard links, symlinks, device files and
 FIFOs. What a conversion does not keep:
@@ -210,26 +210,26 @@ FIFOs. What a conversion does not keep:
 - **Layers and signatures.** Without the original layers, the OCI layers are built anew. They get
   other digests, so signatures and attestations of the original image do not cover the result, and
   digest pins do not find it. A log line says so, and another when layers are flattened into one.
-- **Fractions of a second** in file times, in RAFS and zran images. The v3 format keeps them.
-- **`trusted.*` xattrs**, in v3 images.
-- **Annotations of the manifest**, in RAFS and zran images. `--reverse` and `--fs-version 7` carry
+- **Fractions of a second** in file times, in RAFS images. The chunk-group format keeps them.
+- **`trusted.*` xattrs**, in the chunk-group format.
+- **Annotations of the manifest**, in RAFS images. `--reverse` and `--fs-version 7` carry
   those the source has.
 - **The prefetch list** of an optimized RAFS image, which does not record it; pass
-  `--prefetch-pattern-file` again. That of a v3 image, and the prefetch table of a RAFS image, are
-  used for the new image unless a `--prefetch-*` option names another. The list of a v3 image is as
-  coarse as its chunk groups: it names all files with data in a group that was prefetched. A zran
-  image has no prefetch list.
+  `--prefetch-pattern-file` again. That of an image in the chunk-group format, and the prefetch
+  table of a RAFS image, are used for the new image unless a `--prefetch-*` option names another. The
+  list of the former is as coarse as its chunk groups: it names all files with data in a group that
+  was prefetched. An image with original-layer data has no prefetch list.
 
 `--oci-ref` refers to the original layers, so a source without them is refused before anything is
 built: use the original OCI image as the source, or drop `--oci-ref`. `--attach-oci-manifest` and
-`--with-referrer` need the OCI image as well and are refused for a source without it. RAFS v5 is
+`--with-referrer` need the OCI image as well and are refused for a source without it. Legacy RAFS is
 only read; `--fs-version 5` takes the `nydus-image` of a Nydus v2 release (`--nydus-image`).
 
-### RAFS v5 is deprecated
+### Legacy RAFS is deprecated
 
-RAFS v5 is the oldest nydus image format. Images in it still run, through FUSE only, and the
+Legacy RAFS (RAFS v5) is the oldest nydus image format. Images in it still run, through FUSE only, and the
 snapshotter and `nydusd` log a warning when they mount one. Eutykos 4.0.0 will refuse to run them;
-`nydusify` will still convert them. RAFS v6 images, including those built by Nydus 2.x, are not
+`nydusify` will still convert them. RAFS images, including those built by Nydus 2.x, are not
 affected.
 
 Convert the original OCI image again if it still exists, which keeps its layers. Otherwise convert
@@ -237,7 +237,7 @@ the nydus image itself, into one layer with a new digest:
 
 ```shell
 nydusify convert \
-  --source myregistry/repo:tag-nydus-v5 \
+  --source myregistry/repo:tag-nydus-legacy \
   --target myregistry/repo:tag-nydus
 ```
 
@@ -379,7 +379,8 @@ Useful flags (see `--help` for the full list; `nydusify/src/cli.rs` is the sourc
 
 - `--target-suffix <suffix>` — derive `--target` from `--source` by appending a suffix, instead of
   specifying `--target` explicitly (mutually exclusive with `--target`).
-- `--fs-version {5,6,7}` (default `6`): `6` is RAFS (RAFS v6), `7` the [v3 format](#images-in-the-v3-format),
+- `--fs-version {5,6,7}` (default `6`): `6` is RAFS (RAFS v6), `7` the
+  [chunk-group format](#images-in-the-chunk-group-format) (upstream's Nydus v3),
   `5` legacy RAFS (RAFS v5), which takes the `nydus-image` of a Nydus v2 release.
 - `--compressor` (default `zstd`), `--fs-chunk-size` / `--chunk-size` (default `0x100000`).
 - `--prefetch-dir` / `--prefetch-patterns` (read patterns from stdin) / `--prefetch-pattern-file`
@@ -463,7 +464,7 @@ How the layers come back depends on what the nydus image still carries, tried in
 | the tag or archive holds the OCI image, too (`--attach-oci-manifest` or the Go `--merge-platform`) | that image, **byte-identical**, manifest and config included |
 | original-layer data (`--oci-ref`): this tool's carries the source image's own layers in its manifest; the Go nydusify's names each one in a `nydus-ref` annotation | those layers, **byte-identical**, with their original digests and encoding (gzip, zstd or plain tar); nothing is unpacked |
 | every layer's data blob carries its own layer bootstrap (a RAFS blob TOC: `--blob-inline-meta --features blob-toc`, what the Go nydusify and nydus-snapshotter's `pkg/converter` write for RAFS tar layers) | **one OCI layer per nydus layer**, whiteouts included: a layer bootstrap still records the layer's `.wh.*` entries |
-| a [v3 image](#images-in-the-v3-format), whose layer blobs all carry their bootstrap | **one OCI layer per nydus layer**, whiteouts included |
+| an image in the [chunk-group format](#images-in-the-chunk-group-format), whose layer blobs all carry their bootstrap | **one OCI layer per nydus layer**, whiteouts included |
 | anything else (this tool's output with repacked data) | **one flattened layer** unpacked from the merged bootstrap, with a warning saying why |
 
 The last case flattens because there is nothing else to work from: this tool's image with repacked data publishes
@@ -503,7 +504,7 @@ more means blobs that are neither, and the image is refused. So is an image whos
 partly with and partly without a blob TOC. In every mode except flattening, the conversion fails
 if the rebuilt layers and the history's non-empty entries do not line up one to one.
 
-The layers of a v3 image are the blobs with a bootstrap; a prefetch blob has none. All data is
+The layers of an image in the chunk-group format are the blobs with a bootstrap; a prefetch blob has none. All data is
 checked against the digests of the image as it is unpacked. The merged bootstrap is flattened, with
 a warning, if the layer blobs do not line up with the history, or if they carry merge markers of
 upstream's `nydus` tool.
@@ -565,7 +566,8 @@ source manifest digest, or `check` fails.
 
 There is no mount-diff / rootfs-comparison in this version (that needs a live `nydusd` mount of
 both images) — `check` validates manifest, bootstrap, and (when applicable) referrer linkage only,
-and it reads no data blob, except for an image in the [v3 format](#images-in-the-v3-format). It
+and it reads no data blob, except for an image in the
+[chunk-group format](#images-in-the-chunk-group-format). It
 therefore has no `--nydusd`, `--multi-platform` or
 `--{source,target}-backend-*` flags: passing one is an error rather than a silent no-op.
 

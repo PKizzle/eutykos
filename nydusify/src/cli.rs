@@ -307,8 +307,8 @@ pub struct ConvertArgs {
     /// Convert a nydus image back into an OCI image (experimental).
     #[arg(long, env = "REVERSE")]
     pub reverse: bool,
-    /// Format of the nydus image: RAFS `6`, or `7` for the format of upstream Nydus v3. RAFS `5`
-    /// takes a `nydus-image` of Nydus v2.
+    /// Format of the nydus image: `6` for RAFS (RAFS v6), `7` for the chunk-group format
+    /// (upstream's Nydus v3), `5` for legacy RAFS (RAFS v5), which takes a `nydus-image` of Nydus v2.
     #[arg(long = "fs-version", env = "FS_VERSION", default_value = "6")]
     pub fs_version: String,
     #[arg(long = "fs-align-chunk", env = "FS_ALIGN_CHUNK")]

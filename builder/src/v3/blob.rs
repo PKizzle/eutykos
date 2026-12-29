@@ -183,7 +183,7 @@ impl<W: Write> BlobWriter<W> {
             compress::Algorithm::None => BlobMetadataCompressor::None,
             compress::Algorithm::Lz4Block => BlobMetadataCompressor::Lz4Block,
             compress::Algorithm::Zstd => BlobMetadataCompressor::Zstd,
-            other => bail!("the v3 format has no compressor `{other}`"),
+            other => bail!("the chunk-group format has no compressor `{other}`"),
         };
         Ok(BlobWriter {
             out: HashingWriter {

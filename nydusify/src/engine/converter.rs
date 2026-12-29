@@ -1073,7 +1073,7 @@ async fn refuse_v3_entries(
             .with_context(|| format!("parse manifest {}", entry.digest))?;
         if find_bootstrap_layer(&manifest).is_some_and(is_v3) {
             bail!(
-                "{target_ref} holds an image in the v3 format ({}), and a tag cannot mix it with \
+                "{target_ref} holds an image in the chunk-group format ({}), and a tag cannot mix it with \
                  RAFS images; choose another --target",
                 entry.digest
             );

@@ -162,7 +162,7 @@ impl Rafs {
             .map_err(|e| RafsError::FillSuperBlock(e.into()))?;
         if sb.meta.is_v5() {
             warn!(
-                "RAFS v5 is deprecated and Eutykos 4.0.0 will only convert it, not run it; convert \
+                "legacy RAFS (RAFS v5) is deprecated and Eutykos 4.0.0 will only convert it, not run it; convert \
                  the image with `nydusify convert --source <image> --target <new tag>` \
                  (bootstrap {})",
                 metadata_path.display()

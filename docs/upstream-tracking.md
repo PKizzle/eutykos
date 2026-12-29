@@ -32,7 +32,7 @@ independent implementation to compare with, not a merge target.
 | | This fork | Upstream v3.0.0 |
 |---|---|---|
 | Unmodified OCI image started lazily, without a push | yes (node-local conversion, zran) | no: containerd downloads and unpacks it |
-| Image format | RAFS and legacy RAFS; writes the v3 format with `--fs-version 7` | own format on EROFS |
+| Image format | RAFS and legacy RAFS; writes upstream's, the chunk-group format, with `--fs-version 7` | own format on EROFS |
 | Snapshotter | Rust, daemons in process; fanotify, block device, tarfs, FUSE | Go, one `nydus fuse` process per image, FUSE only |
 | Takeover of live mounts | fanotify and FUSE | none |
 | Backends | registry, OSS, S3, localfs, localdisk, HTTP proxy, Dragonfly | registry, local, Dragonfly |
@@ -45,9 +45,9 @@ Reconsider when upstream can serve an unmodified OCI layer lazily without a push
 
 | Upstream | What | Decision | Why | Ours |
 |---|---|---|---|---|
-| #1985, #2040, #2042, #2044, #2062, #2084, #2106, #2107, #2108, #2112, #2123, #2155 | v3 on-disk format: footer, chunk groups, feature bits, redirect groups | adopt | `nydus-image` and `nydusify` create, check and optimize v3 images on request. RAFS v6 stays the default: the v3 format cannot reference an unmodified OCI layer, which node-local acceleration needs. | - |
-| #2253 | Images carry a `nydus-fs-version` annotation; other versions are refused with a clear message | adopt | An image of upstream's v3 pulls here and then fails with "invalid checksum". | #226 |
-| #1985 | Reading images of upstream's v3 beside RAFS | open | Needs a comparison of cost and benefit. | - |
+| #1985, #2040, #2042, #2044, #2062, #2084, #2106, #2107, #2108, #2112, #2123, #2155 | On-disk format of upstream's v3 (chunk-group format): footer, chunk groups, feature bits, redirect groups | adopt | `nydus-image` and `nydusify` create, check and optimize images in it on request. RAFS stays the default: the chunk-group format cannot reference an unmodified OCI layer, which node-local acceleration needs. | - |
+| #2253 | Images carry a `nydus-fs-version` annotation; other versions are refused with a clear message | adopt | An image in the chunk-group format pulls here and then fails with "invalid checksum". | #226 |
+| #1985 | Serving images in the chunk-group format beside RAFS | open | Needs a comparison of cost and benefit. | - |
 | #2102 | Content-defined chunking, and a compression unit larger than the deduplication unit | open | RAFS batch mode packs only single-chunk files (`builder/src/core/node.rs`). Larger units deduplicate and compress better but fetch more per fault, so cold-start numbers come first. | - |
 | #2266 | Deduplicate repeated chunks across layers | already have | Chunk dictionaries and the local chunk store do this. | `docs/chunk-deduplication.md` |
 | #2083, #2223 | Native compressed EROFS layers (`erofs-lz4`, `erofs-zstd`) | skip | Layers are re-encoded, and we build no compressed EROFS. | - |
@@ -58,7 +58,7 @@ Reconsider when upstream can serve an unmodified OCI layer lazily without a push
 | #2078 | Marker for images without xattrs | skip | Saves a FUSE round trip in v3's reader. | - |
 | #2082 | 32-bit block address limits, compact inode mtime | already have | Checked against our RAFS writer; address limits fixed. | 48 |
 | #2045 | Hardlinks survive a merge | already have | Link counts are recomputed from the merged tree. | `builder/src/core/bootstrap.rs` |
-| #2077 | Merge recognises full blobs by footer | skip | Only for the format of upstream's v3. | - |
+| #2077 | Merge recognises full blobs by footer | skip | Only for the chunk-group format. | - |
 | #2019 | Names over 255 bytes are rejected; directory entries are sorted; names are raw bytes | already have | The name limit was missing. | 11 |
 | #2111, #2149 | Layer tars are read as containerd applies them | already have | Go tar semantics, names resolved within the root. | 11, 16, 17 |
 | #2271, #2293 | Remaining differences from containerd's apply: ACL inheritance and chmod, setgid parents, PAX mtime, xattr filtering, real directories named `.wh.*` | open | Not modelled here. No image is known to need it. | "Layer apply model" in `docs/nydus-image.md` |

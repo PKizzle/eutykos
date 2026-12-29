@@ -417,12 +417,12 @@ pub fn plan(args: &ConvertArgs) -> Result<ConvertPlan> {
             (
                 args.oci_ref,
                 "--oci-ref",
-                "the v3 format cannot refer to the data of the original layers",
+                "the chunk-group format (upstream's Nydus v3) cannot refer to the data of the original layers",
             ),
             (
                 args.attach_oci_manifest,
                 "--attach-oci-manifest",
-                "a v3 image is published under a tag of its own",
+                "an image in the chunk-group format is published under a tag of its own",
             ),
             (
                 args.with_referrer,

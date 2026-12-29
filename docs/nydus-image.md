@@ -20,7 +20,7 @@ Get latest `nydus-image` binary from [release](https://github.com/PKizzle/eutyko
 
 The `nydus-image create` subcommand creates a RAFS filesystem or a layer of Nydus image from a tar file or from a directory.
 
-`nydus-image create` writes the RAFS format (RAFS v6). The file data of a RAFS filesystem/Nydus image can be in three places: in new Nydus blobs (repacked data, the native mode), in the original OCI layers (original-layer data, the zran mode), or in an uncompressed layer tar (tarfs). Each has different features and may be used for different scenarios.
+`nydus-image create` writes the RAFS format (RAFS v6), or on request the [chunk-group format](#images-in-the-chunk-group-format). The file data of a RAFS filesystem/Nydus image can be in three places: in new Nydus blobs (repacked data, the native mode), in the original OCI layers (original-layer data, the zran mode), or in an uncompressed layer tar (tarfs). Each has different features and may be used for different scenarios.
 
 |  Data  |    Blobs in Registry    |       Local Cache File        | Runtime Integrity | Lazy-loading | Chunk Dedup | Encryption | OCIv1 Compatible |
 |:------:|:-----------------------:|:-----------------------------:|:-----------------:|:------------:|:-----------:|:----------:|:----------------:|
@@ -262,7 +262,7 @@ replaces lower directories, and a `create` without it writes no marker.
 
 ## Unpack Nydus Image
 `nydus-image` tool supports to unpack Nydus image to a tar file. An image in the
-[v3 format](#images-in-the-v3-format) is unpacked, too; see there for the differences.
+[chunk-group format](#images-in-the-chunk-group-format) (upstream's Nydus v3) is unpacked, too; see there for the differences.
 ```shell
 # use --blob to specify RAFS data blob
 nydus-image unpack --blob image/blob1 image/bootstrap --output tmp.tar
@@ -374,10 +374,10 @@ loop1      7:1    0  2.4M  0 loop
 
 **Note**: the argument value of image layer id specified in nydus-image CLI should omit `sha256:` prefix.
 
-## Images in the v3 Format
+## Images in the Chunk-Group Format
 
-`--fs-version 7` writes the image format of upstream Nydus v3 instead of RAFS. Use it for images that
-upstream's tools have to read. RAFS v6 stays the default. The number is the one such images carry in
+`--fs-version 7` writes the chunk-group format, the image format of upstream's Nydus v3, instead of RAFS. Use it for images that
+upstream's tools have to read. RAFS stays the default. The number is the one such images carry in
 their manifest.
 
 ```shell
@@ -413,7 +413,7 @@ nydus-image optimize -B image.boot --prefetch-files list.json -D blobs/ \
 - **Reproducible**: the same input gives the same bytes. The mode and time of a source directory
   itself are not part of them.
 - **Not in the format**, and refused by name: encryption, chunk dictionaries, batch chunks, references
-  to the original layers (zran and tarfs), and external blobs.
+  to the original layers (original-layer data and tarfs), and external blobs.
 - **Not supported**: blobs with native EROFS data (upstream's `erofs-*` compressors), GNU sparse
   files, and merging layers that already carry merge markers of upstream's `nydus` tool.
 - **Unpack**: `unpack --output layer.tar BLOB` writes the tar of one layer, with its whiteouts and

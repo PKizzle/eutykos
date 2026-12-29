@@ -403,7 +403,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
                     Arg::new("fs-version")
                         .long("fs-version")
                         .short('v')
-                        .help("Set the format version: 6 for RAFS v6, 7 for the v3 format of Nydus 3.0 (types dir-rafs, tar-rafs and targz-rafs):")
+                        .help("Set the format version: 6 for RAFS (RAFS v6), 7 for the chunk-group format (upstream's Nydus v3) (types dir-rafs, tar-rafs and targz-rafs):")
                         .default_value("6")
                         .value_parser(["6", "7"]),
                 )
@@ -946,7 +946,7 @@ fn prepare_cmd_args(bti_string: &'static str) -> App {
 
     app.subcommand(
         App::new("unpack")
-            .about("Unpack a RAFS filesystem or an image in the v3 format to a tar file")
+            .about("Unpack a RAFS filesystem or an image in the chunk-group format (upstream's Nydus v3) to a tar file")
             .arg(
                 Arg::new("BOOTSTRAP")
                     .help("File path of RAFS metadata")

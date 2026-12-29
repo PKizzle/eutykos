@@ -14,6 +14,10 @@ _Avoid_: v2, v6, Nydus v2 format, EROFS format
 The older RAFS that only a FUSE file system can read. Technical name: RAFS v5.
 _Avoid_: v5, RAFS 5, old format
 
+**Chunk-group format**:
+The image format of upstream's Nydus v3: plain EROFS metadata over data that is compressed and checked in chunk groups. Technical name: `nydus-fs-version` 7.
+_Avoid_: v3, v3 format, v7, upstream format, native EROFS
+
 ### Where the file data is
 
 **Repacked data**:
@@ -146,7 +150,7 @@ _Avoid_: view, local bootstrap
 
 ## How the terms relate
 
-- The format (**RAFS** or **legacy RAFS**) and the place of the file data (**repacked data** or **original-layer data**) are two separate questions. Legacy RAFS has repacked data only.
+- The format (**RAFS**, **legacy RAFS** or **chunk-group format**) and the place of the file data (**repacked data** or **original-layer data**) are two separate questions. Only RAFS can have original-layer data.
 - An image has one **bootstrap** and one or more **blobs**. A blob consists of **chunks**.
 - A **sidecar** adds a bootstrap and **zran indexes** to an original image. The image's layers stay its blobs.
 - Each daemon has one **cache file** per blob, with a **chunk map** and usually a **blob meta** beside it.

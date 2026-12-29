@@ -132,7 +132,7 @@ pub(crate) fn read_layer(path: &Path) -> Result<Layer> {
             metadata,
         })
     };
-    read().with_context(|| format!("read v3 blob {}", path.display()))
+    read().with_context(|| format!("read chunk-group format blob {}", path.display()))
 }
 
 /// Reads the standalone bootstrap at `path`.
@@ -177,7 +177,7 @@ pub(crate) fn parse(data: &[u8], layer_idx: u16) -> Result<Image> {
     superblock.validate()?;
     ensure!(
         superblock.feature_compat() & EROFS_FEATURE_COMPAT_RAFS_V6 == 0,
-        "this is a RAFS v6 bootstrap"
+        "this is a RAFS (RAFS v6) bootstrap"
     );
     let blocks = usize::try_from(superblock.blocks())?;
     let len = blocks
