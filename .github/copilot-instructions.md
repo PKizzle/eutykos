@@ -88,7 +88,7 @@ pub enum NydusError {
 - Use `DaemonController` for lifecycle management
 
 ### RAFS Filesystem Features
-- Support both RAFS v5 and v6 formats
+- Support RAFS (RAFS v6) and legacy RAFS (RAFS v5)
 - Implement chunk-level deduplication
 - Handle prefetch optimization for container startup
 - Support overlay filesystem operations
