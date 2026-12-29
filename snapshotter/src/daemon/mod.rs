@@ -6610,11 +6610,11 @@ mod tests {
         let digest = source_digest(&src).unwrap();
         let rebuilt = rebuilt_view_path(&stage, &digest);
         let deadline = Instant::now() + Duration::from_secs(30);
-        while !rebuilt.exists() {
+        // The rebuild thread counts a view after it has moved it into place.
+        while !rebuilt.exists() || view_rebuild_counts().0 <= built {
             assert!(Instant::now() < deadline, "no background rebuild");
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(view_rebuild_counts().0 > built);
         assert_eq!(run_count(), 2);
         // The staged copy a live mount would read is untouched.
         assert_eq!(fs::read(&staged).unwrap(), mounted.0);

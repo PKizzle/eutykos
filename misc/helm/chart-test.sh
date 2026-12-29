@@ -81,7 +81,7 @@ else
   fail "script differs"
 fi
 tag=$(sed -n "s/^OWNER_TAG='\(.*\)'$/\1/p" "$CHART/files/host-systemd.sh")
-if [ -n "$tag" ] && yq ea "$UNIT" "$WORK/host.yaml" | grep -qxF "$tag"; then
+if [ -n "$tag" ] && grep -qxF "$tag" <<< "$(yq ea "$UNIT" "$WORK/host.yaml")"; then
   pass "unit carries the script's OWNER_TAG"
 else
   fail "unit lacks the script's OWNER_TAG"

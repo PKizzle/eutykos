@@ -20,7 +20,9 @@ ND="${NYDUSD:-$(command -v nydusd || echo ./target/release/nydusd)}"
 ROOT="${ROOT:-/var/tmp/fan-corrupt}"
 LOG=$ROOT/nydusd.log
 DAEMON="[s]ingleton --config $ROOT/config.json"
-MARK=FANOTIFY_VALIDATE_0123456789ABCDEF
+# 32 bytes: 4096 of them end on a page boundary of 4K, 16K and 64K pages, so no page holds data of
+# both files and a corrupt chunk of the first cannot fail a read of the second.
+MARK=FANOTIFY_VALIDATE_0123456789ABCD
 
 step() { echo; echo "### $* ###"; }
 stop_daemon() {

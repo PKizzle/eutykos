@@ -1565,7 +1565,10 @@ fn fusedev_takeover_answers_a_read_in_flight() {
     let (answered_tx, answered) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let mut data = Vec::new();
-        answered_tx.send(file.read_to_end(&mut data).map(|_| data))
+        let read = file.read_to_end(&mut data).map(|_| data);
+        // Closing the file asks the daemon, so do it before the test releases that.
+        drop(file);
+        answered_tx.send(read)
     });
     let mut queued = libc::pollfd {
         fd: fuse.as_raw_fd(),
@@ -1574,7 +1577,9 @@ fn fusedev_takeover_answers_a_read_in_flight() {
     };
     // SAFETY: `queued` is one valid `pollfd`.
     assert_eq!(unsafe { libc::poll(&mut queued, 1, 10_000) }, 1);
-    let mut request = vec![0u8; 2 << 20];
+    // As large as fuse-backend-rs's buffer (`FUSE_KERN_BUF_PAGES` and a page for the header): the
+    // kernel fails a read into one that the largest request it negotiated does not fit.
+    let mut request = vec![0u8; (256 + 1) * nydus_utils::host_page_size() as usize];
     // SAFETY: `request` is writable for its length.
     let len = unsafe { libc::read(queued.fd, request.as_mut_ptr().cast(), request.len()) };
     assert!(len > 8, "{}", io::Error::last_os_error());

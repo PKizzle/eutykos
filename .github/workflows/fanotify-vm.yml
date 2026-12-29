@@ -403,7 +403,7 @@ jobs:
           cpu_part: "0xd0b"
           erofs_folio: unaffected
           block_size: 4096
-          tests: &rpi_tests dead-chunk-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
+          tests: &rpi_tests dead-chunk-test corrupt-data-test runtime-test zran-multilayer-test reuse-test borrow-test precontent-cases many-devices-test export-block-test
           rpi_release: &rpi_release ci-kernel-rpi-7.4.0-rc7-v8-16k
           sha256: &rpi_sha256 |
             21be3cff513b7c9140192845e5a71bdfdfcb30ac79d70ac26334807aca4635bd  Image.gz
@@ -450,7 +450,7 @@ jobs:
         cargo build --locked --release -p nydus-service --example erofs_folio_probe --target aarch64-unknown-linux-musl
         cargo build --locked --release --bin nydusd --bin nydus-image --target aarch64-unknown-linux-musl
         musl-gcc -static -O2 -o "$RUNNER_TEMP/mmap-cat" misc/fanotify/mmap-cat.c
-    - name: Build the static test binaries borrow-test runs
+    - name: Build the static test binaries borrow-test and corrupt-data-test run
       run: |
         for crate in storage service snapshotter; do
           BIN=$(CARGO_PROFILE_RELEASE_STRIP=true cargo test --locked --release -p "nydus-$crate" --lib --no-run \
