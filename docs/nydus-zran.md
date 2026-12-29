@@ -54,7 +54,7 @@ sudo nerdctl --snapshotter nydus run --rm -it docker.io/hsiangkao/node:18-nydus-
 
 ## Compression method
 
-Currently ZRAN only supports OCI images that use gzip as their compression method.
+Layers may be compressed with gzip or zstd, or be uncompressed tar. A zstd layer can be decoded only from the start of a frame, so one with many frames (`zstd:chunked`, for example) serves random reads better than one with a single frame. See [Source layer formats](./nydusify-rust.md#source-layer-formats).
 
 ## Recording
 

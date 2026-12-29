@@ -25,7 +25,7 @@ The `nydus-image create` subcommand creates a RAFS filesystem or a layer of Nydu
 |  Data  |    Blobs in Registry    |       Local Cache File        | Runtime Integrity | Lazy-loading | Chunk Dedup | Encryption | OCIv1 Compatible |
 |:------:|:-----------------------:|:-----------------------------:|:-----------------:|:------------:|:-----------:|:----------:|:----------------:|
 | Tarfs  |    tar.gz / tar.zst     |       nydus.meta & tar        |     Optional      |      No      |         No          |     No     |       Yes        |
-| Original-layer |   tar.gz & nydus.meta   | nydus.meta & nydus.data.cache |        Yes        |     Yes      |      Yes       |     No     |       Yes        |
+| Original-layer | tar.gz / tar.zst / tar & nydus.meta | nydus.meta & nydus.data.cache |        Yes        |     Yes      |      Yes       |     No     |       Yes        |
 | Repacked | nydus.data & nydus.meta | nydus.meta & nydus.data.cache |       Yes         |      Yes     |     Yes      |    Yes     |        No        | 
 
 ### Specify Data Blob Output Path
@@ -219,8 +219,9 @@ a fingerprint (scheme as above) on each regular file the kernel provably reads t
 its own chunk-table chunks, computed from those chunks. Fingerprints the source carries are never
 read: RAFS readers skip long-prefix xattrs, the only form a fingerprint has on disk. Only the
 bootstrap is read, never layer data. A legacy RAFS (RAFS v5), tarfs or encrypted source, or one whose chunks do not
-start on 4 KiB boundaries, fails. The snapshotter mounts every fanotify image through its view;
-see [nydus-fanotify.md](nydus-fanotify.md).
+start on 4 KiB boundaries, fails. The snapshotter mounts a fanotify image
+through its view when page cache sharing is enabled, or when the image's own bootstrap does not suit
+a kernel mount; see [nydus-fanotify.md](nydus-fanotify.md#which-images-share-and-when).
 
 ### Layer apply model
 

@@ -203,19 +203,21 @@ not yet expose the pre-content API).
 
 ## On-disk layout
 
-The staging directory passed to the daemon contains the bootstrap and the (initially sparse) data
-blobs. The blob files must be the same files the EROFS mount reads, i.e. the blob cache's working
-directory is the staging directory:
+The staging directory passed to the daemon contains the bootstrap and the (initially sparse) cache
+files of the data blobs: the blob cache's working directory is the staging directory. The daemon
+links each cache file to a device file `blob_<i>`, numbered by the blob's position in the image, so
+the EROFS mount reads the same file the cache fills:
 
 ```
 <blob_dir>/
 ├── bootstrap          # RAFS metadata (fully materialized)
-├── blob_<sha256-a>    # sparse data blob, filled on demand
-├── blob_<sha256-b>
+├── <blob_id>.blob.data # sparse cache file of a data blob, filled on demand
+├── blob_0             # hard link to the first blob's cache file, opened by EROFS
+├── blob_1
 └── …
 ```
 
-The bootstrap is always present; only `blob_*` files are filled lazily.
+The bootstrap is always complete; only the cache files are filled lazily.
 
 ## Running the daemon
 
@@ -227,7 +229,8 @@ nydusd \
   --config /etc/nydus/nydusd-config.toml
 ```
 
-- `--fanotify <blob_dir>` — staging directory holding `bootstrap` + `blob_*`.
+- `--fanotify <blob_dir>` — staging directory holding `bootstrap`; the cache and device files are
+  created there.
 - `--fanotify-mountpoint <path>` — where the EROFS filesystem is mounted.
 - `--fanotify-threads <n>` — number of worker threads draining fanotify events.
 
@@ -301,8 +304,9 @@ no remount, no unanswered event (`DaemonSupervisor::heal_daemons_missing_auth`).
 with credentials is never touched, so refreshing them churns nothing. FUSE daemons have no
 equivalent: their registry credentials are part of the RAFS mount command, which the snapshotter
 does not replace under a live FUSE mount, so a FUSE daemon started without credentials keeps failing until it
-is restarted. When sharing is enabled they are mounted through a node view of their bootstrap
-and share pages like any other fanotify image (see [Page cache sharing](#page-cache-sharing)).
+is restarted. A pulled image on fanotify is mounted through a node view of its
+bootstrap when sharing is enabled, and then shares pages like any other fanotify image, or when its
+own bootstrap does not suit a kernel mount (see [Page cache sharing](#page-cache-sharing)).
 
 A process that dies between reading a permission event and answering it (`kill -9`, an abort,
 the OOM killer) leaves the event on the group, which systemd's fd store keeps alive, and its reader
