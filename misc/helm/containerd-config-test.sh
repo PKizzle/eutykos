@@ -14,11 +14,11 @@
 #   C8  the block an older chart appended is replaced
 #
 # Requirements: docker (privileged containers, cgroup v2 host), helm, yq (mikefarah), curl.
-#   CONTAINERD_VERSION=2.3.3 RELEASE=v3.6.6 misc/helm/containerd-config-test.sh
+#   CONTAINERD_VERSION=2.3.9 RELEASE=v3.6.6 misc/helm/containerd-config-test.sh
 # RELEASE names the nydus release whose static binaries are used; NYDUS_BIN=<dir> replaces them.
 set -euo pipefail
 
-CONTAINERD_VERSION=${CONTAINERD_VERSION:-2.3.3}
+CONTAINERD_VERSION=${CONTAINERD_VERSION:-2.3.9}
 CRICTL_VERSION=${CRICTL_VERSION:-v1.34.0}
 CHART=${CHART:-$(cd "$(dirname "$0")/../.." && pwd)/deploy/helm/nydus-snapshotter}
 RELEASE=${RELEASE:-v$(yq .appVersion "$CHART/Chart.yaml")}

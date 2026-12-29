@@ -43,7 +43,7 @@ fi
 # unpack platforms defined" (containerd issues #11228 / #11606). Track the current stable line,
 # which is what production clusters (k3s) actually run; the nerdctl 1.7.x pin above is the only
 # version constraint that is load-bearing for the proxy-snapshotter annotation.
-readonly CONTAINERD_VERSION=2.3.3
+readonly CONTAINERD_VERSION=2.3.9
 wget -q https://github.com/containerd/containerd/releases/download/v${CONTAINERD_VERSION}/containerd-static-${CONTAINERD_VERSION}-linux-amd64.tar.gz
 sudo tar -C /usr -xzf containerd-static-${CONTAINERD_VERSION}-linux-amd64.tar.gz
 

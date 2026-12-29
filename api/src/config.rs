@@ -1961,6 +1961,7 @@ pub struct OverlayConfig {
 mod tests {
     use super::*;
     use crate::{BLOB_CACHE_TYPE_META_BLOB, BlobCacheEntry};
+    use vmm_sys_util::tempdir::TempDir;
     use vmm_sys_util::tempfile::TempFile;
 
     #[test]
@@ -3008,10 +3009,12 @@ external_backends:
         assert!(cfg.get_work_dir().is_err());
         cfg.work_dir = ".".to_string();
         assert!(cfg.get_work_dir().is_ok());
-        cfg.work_dir = "foobar".to_string();
-        let res = cfg.get_work_dir().is_ok();
-        fs::remove_dir_all("foobar").unwrap();
-        assert!(res);
+        // A missing work dir is created.
+        let tmp = TempDir::new().unwrap();
+        let missing = tmp.as_path().join("foobar");
+        cfg.work_dir = missing.to_str().unwrap().to_string();
+        assert!(cfg.get_work_dir().is_ok());
+        assert!(missing.is_dir());
     }
 
     #[test]

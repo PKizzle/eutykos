@@ -6,3 +6,6 @@ leak:test_forget_drops_only_that_configs_managers_even_in_use
 
 # The test forgets its TempDir because the detached server thread keeps serving from it.
 leak:grpc_transport_round_trips_a_real_client_over_compio
+# The zstd cursor tests give a pool a memory pressure monitor of their own, which it borrows for
+# 'static.
+leak:zstd_frames::tests::pressure
