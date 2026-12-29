@@ -31,7 +31,7 @@
 #                --no-run`); the service tests' fixtures are copied to the path of this checkout,
 #                which must be the one the binaries were built in
 #   HOST_TOOLS   optional host programs the FANOTIFY_TESTS scripts need beyond busybox, e.g.
-#                "strace mkfs.ext4 dd timeout"; copied with their shared libraries, so the host
+#                "strace mkfs.ext4 dd timeout pkill"; copied with their shared libraries, so the host
 #                must have the guest's architecture; FANOTIFY_TESTS needs at least "timeout"
 #   BLOCK_SIZE   optional EROFS block size for the FANOTIFY_TESTS scripts that take one
 #                (default 4096); at most the guest's page size

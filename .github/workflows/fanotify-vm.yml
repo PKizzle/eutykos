@@ -489,5 +489,5 @@ jobs:
         EXPECT_PAGE_SIZE="$PAGE_SIZE_K" QEMU_CPU="${{ matrix.qemu_cpu }}" EXPECT_CPU_PART="${{ matrix.cpu_part }}" QEMU_TIMEOUT=2400 \
         FANOTIFY_TESTS="${{ matrix.tests }}" BLOCK_SIZE=${{ matrix.block_size }} \
         NYDUSD=$R/nydusd NYDUS_IMAGE=$R/nydus-image BASH_STATIC=/bin/bash-static MMAP_CAT="$RUNNER_TEMP/mmap-cat" \
-        HOST_TOOLS="strace mkfs.ext4 dd timeout" \
+        HOST_TOOLS="strace mkfs.ext4 dd timeout pkill" \
           bash misc/erofs-folio/qemu-test.sh
