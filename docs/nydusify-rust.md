@@ -181,7 +181,7 @@ other image.
 An image in the chunk-group format has a tag of its own. Nothing in an index tells it from an ordinary OCI image, so
 `--attach-oci-manifest` is refused with `--fs-version 7`, and refuses to add a RAFS image to a tag
 that holds one in the chunk-group format. `--oci-ref` and `--with-referrer` do not apply to the format.
-`commit` and `chunkdict generate` take RAFS images only.
+`commit`, `chunkdict generate` and `mount` take RAFS images only.
 
 ## Converting between formats
 
@@ -392,8 +392,9 @@ Useful flags (see `--help` for the full list; `nydusify/src/cli.rs` is the sourc
 - `--source-insecure` / `--target-insecure` — skip TLS verification (still HTTPS).
 - `--plain-http` — speak plain HTTP to **both** registries; `--source-plain-http` /
   `--target-plain-http` set one side only, for when the two ends disagree (pulling an upstream
-  image over HTTPS into a local HTTP test registry, say). Available on `convert`, `check` and
-  `copy`, and settable via the `PLAIN_HTTP` / `SOURCE_PLAIN_HTTP` / `TARGET_PLAIN_HTTP`
+  image over HTTPS into a local HTTP test registry, say). Available on every command
+  (`mount` has one registry, so there `--plain-http` and `--target-plain-http` mean the same), and
+  settable via the `PLAIN_HTTP` / `SOURCE_PLAIN_HTTP` / `TARGET_PLAIN_HTTP`
   environment variables.
 
   > Unlike the Go nydusify, this tool **never silently falls back** from HTTPS to HTTP when the

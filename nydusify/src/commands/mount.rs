@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use tracing::{info, warn};
 
 use crate::cli::{BackendType, MountArgs};
-use crate::engine::manifest::validate_nydus_manifest;
+use crate::engine::manifest::{refuse_v3, validate_nydus_manifest};
 use crate::engine::oci::{client_options, fetch_platform_manifest};
 use crate::signal;
 
@@ -44,9 +44,10 @@ pub async fn run(args: MountArgs) -> Result<()> {
 
     let target_ref = ImageReference::parse(&plan.target)
         .with_context(|| format!("parse --target {}", plan.target))?;
+    let plain_http = args.plain_http || args.target_plain_http;
     let client = RegistryClient::new(
         &target_ref.api_host,
-        client_options(args.target_insecure, false, &args.ca_cert),
+        client_options(args.target_insecure, plain_http, &args.ca_cert),
     )
     .context("build registry client")?;
 
@@ -63,6 +64,7 @@ pub async fn run(args: MountArgs) -> Result<()> {
         serde_json::from_slice(&fetched.bytes).context("parse image manifest")?;
     let bootstrap = validate_nydus_manifest(&manifest)
         .with_context(|| format!("{target_ref} is not a valid nydus image"))?;
+    refuse_v3(bootstrap, "nydusify mount")?;
 
     // Stage: bootstrap file, nydusd config, and a cache dir.
     ensure_dir(&args.work_dir)?;
@@ -92,10 +94,11 @@ pub async fn run(args: MountArgs) -> Result<()> {
         &target_ref.repo,
         &cache_dir,
         args.target_insecure,
+        plain_http,
         args.prefetch,
         auth.as_deref(),
     );
-    if let Some(proxy) = super::common::env_registry_proxy(&target_ref.api_host, false) {
+    if let Some(proxy) = super::common::env_registry_proxy(&target_ref.api_host, plain_http) {
         config["device"]["backend"]["config"]["proxy"] = proxy;
     }
     let config_path = args.work_dir.join("nydusd-config.json");
@@ -179,13 +182,13 @@ fn build_nydusd_config(
     repo: &str,
     cache_dir: &Path,
     skip_verify: bool,
+    plain_http: bool,
     prefetch: bool,
     auth: Option<&str>,
 ) -> Value {
     let mut backend_config = json!({
-        // Empty scheme lets nydusd auto-detect https/http (and, with
-        // skip_verify, fall back to http on TLS errors).
-        "scheme": "",
+        // An empty scheme makes nydusd start with https, so a plain-HTTP registry is named.
+        "scheme": if plain_http { "http" } else { "" },
         "host": host,
         "repo": repo,
         "skip_verify": skip_verify
@@ -328,6 +331,8 @@ mod tests {
         MountArgs {
             target: "registry.example.com/base:latest-nydus".to_string(),
             target_insecure: false,
+            plain_http: false,
+            target_plain_http: false,
             ca_cert: Vec::new(),
             backend_type: None,
             backend_config: None,
@@ -352,6 +357,68 @@ mod tests {
         assert!(plan.prefetch);
     }
 
+    #[compio::test]
+    #[cfg_attr(miri, ignore = "Miri does not support io_uring")]
+    async fn refuses_a_v3_image_before_fetching_its_layers() {
+        use std::io::{Read as _, Write as _};
+
+        use crate::engine::manifest::{
+            ANNOTATION_FS_VERSION, V3_FS_VERSION, assemble_manifest, bootstrap_descriptor,
+            data_blob_descriptor,
+        };
+
+        let digest = registry_client::types::sha256_digest(b"");
+        let mut bootstrap = bootstrap_descriptor(digest.clone(), digest.clone(), 1);
+        bootstrap
+            .annotations
+            .get_or_insert_default()
+            .insert(ANNOTATION_FS_VERSION.into(), V3_FS_VERSION.into());
+        let data = data_blob_descriptor(digest.clone(), 1);
+        let manifest = assemble_manifest(
+            true,
+            registry_client::Descriptor {
+                digest,
+                ..Default::default()
+            },
+            vec![data],
+            bootstrap,
+        );
+        let body = serde_json::to_string(&manifest).unwrap();
+
+        // Answers the request for the manifest and no other.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            drop(listener);
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                let mut byte = [0];
+                stream.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            )
+            .unwrap();
+        });
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut args = base_args();
+        args.target = format!("127.0.0.1:{port}/app:v3");
+        args.target_plain_http = true;
+        args.work_dir = dir.path().join("work");
+        args.mount_path = dir.path().join("mnt");
+        let work_dir = args.work_dir.clone();
+
+        let err = run(args).await.unwrap_err();
+        assert!(err.to_string().contains("`nydusify mount`"), "{err:#}");
+        assert!(!work_dir.exists());
+        server.join().unwrap();
+    }
+
     #[test]
     fn rejects_non_registry_backend_without_config() {
         let mut args = base_args();
@@ -369,6 +436,7 @@ mod tests {
             "team/app",
             Path::new("/w/cache"),
             true,
+            false,
             true,
             Some("dXNlcjpwYXNz"),
         );
@@ -377,7 +445,7 @@ mod tests {
         assert_eq!(backend["config"]["host"], "registry.example.com");
         assert_eq!(backend["config"]["repo"], "team/app");
         assert_eq!(backend["config"]["skip_verify"], true);
-        // Empty scheme -> nydusd auto-detects https/http.
+        // Empty scheme -> https.
         assert_eq!(backend["config"]["scheme"], "");
         // Credentials are injected so nydusd's blob fetches authenticate.
         assert_eq!(backend["config"]["auth"], "dXNlcjpwYXNz");
@@ -388,15 +456,21 @@ mod tests {
     }
 
     #[test]
+    fn nydusd_config_names_a_plain_http_registry() {
+        let config = build_nydusd_config("r.io", "a/b", Path::new("/c"), false, true, false, None);
+        assert_eq!(config["device"]["backend"]["config"]["scheme"], "http");
+    }
+
+    #[test]
     fn nydusd_config_prefetch_toggles_off() {
-        let config = build_nydusd_config("r.io", "a/b", Path::new("/c"), false, false, None);
+        let config = build_nydusd_config("r.io", "a/b", Path::new("/c"), false, false, false, None);
         assert_eq!(config["fs_prefetch"]["enable"], false);
         assert_eq!(config["device"]["backend"]["config"]["skip_verify"], false);
     }
 
     #[test]
     fn nydusd_config_omits_auth_when_no_credentials() {
-        let config = build_nydusd_config("r.io", "a/b", Path::new("/c"), false, false, None);
+        let config = build_nydusd_config("r.io", "a/b", Path::new("/c"), false, false, false, None);
         assert!(config["device"]["backend"]["config"].get("auth").is_none());
     }
 }

@@ -443,6 +443,12 @@ pub struct MountArgs {
     pub target: String,
     #[arg(long = "target-insecure", env = "TARGET_INSECURE")]
     pub target_insecure: bool,
+    /// Speak plain HTTP to the registry. The same as `--target-plain-http`.
+    #[arg(long = "plain-http", env = "PLAIN_HTTP")]
+    pub plain_http: bool,
+    /// Speak plain HTTP to the target registry.
+    #[arg(long = "target-plain-http", env = "TARGET_PLAIN_HTTP")]
+    pub target_plain_http: bool,
     /// Extra PEM CA certificate file(s) trusted in addition to the system
     /// store, for registries signed by a private CA. Repeatable; ignored
     /// when `--target-insecure` is set.
