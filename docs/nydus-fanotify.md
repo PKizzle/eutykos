@@ -76,9 +76,9 @@ validated, in the cache file, but they are never file data. EROFS maps a file's 
 its chunk indexes, each to the device blocks of one referenced chunk (`check_kernel_layout`), and
 zeroes what lies past them, so their bytes can reach the backing file's page cache but never a
 file's pages. On a host with pages larger than the EROFS block, or under readahead, a pre-content
-event routinely spans such a chunk next to a referenced one. A blob with unreferenced chunks never
-counts as fully cached, so its mark stays armed. A chunk a bootstrap references at another extent
-than the blob meta's still fails the read.
+event routinely spans such a chunk next to a referenced one. A blob counts as fully cached once
+every chunk the daemon's bootstraps reference is ready, so unreferenced chunks do not keep its mark
+armed. A chunk a bootstrap references at another extent than the blob meta's still fails the read.
 
 The digests are recorded next to the cache file (`<blob_id>.blob.data.digests`, checksummed; a
 corrupt file is discarded and re-derived). A recorded digest binds only chunks that are ready, since
