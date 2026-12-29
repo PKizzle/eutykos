@@ -25,12 +25,13 @@
 #                build of misc/fanotify/mmap-cat.c)
 #   STORAGE_TEST_BIN, SERVICE_TEST_BIN, SNAPSHOTTER_TEST_BIN
 #                optional static aarch64 builds of the nydus-storage, nydus-service and
-#                nydus-snapshotter lib test binaries, for borrow-test in FANOTIFY_TESTS
+#                nydus-snapshotter lib test binaries, for borrow-test (all three) and
+#                corrupt-data-test (service) in FANOTIFY_TESTS
 #                (`cargo test --release --target aarch64-unknown-linux-musl -p <crate> --lib
 #                --no-run`); the service tests' fixtures are copied to the path of this checkout,
 #                which must be the one the binaries were built in
 #   HOST_TOOLS   optional host programs the FANOTIFY_TESTS scripts need beyond busybox, e.g.
-#                "strace mkfs.ext4 dd timeout"; copied with their shared libraries, so the host
+#                "strace mkfs.ext4 dd timeout pkill"; copied with their shared libraries, so the host
 #                must have the guest's architecture; FANOTIFY_TESTS needs at least "timeout"
 #   BLOCK_SIZE   optional EROFS block size for the FANOTIFY_TESTS scripts that take one
 #                (default 4096); at most the guest's page size
@@ -165,6 +166,7 @@ for t in $(cat /tests/list 2>/dev/null); do
     reuse-test) pass="==== CACHE REUSE: PASS ====" ;;
     runtime-test) pass="==== FANOTIFY FETCH PATH: PASS" ;;
     zran-multilayer-test) pass="==== MULTI-LAYER ZRAN: PASS ====" ;;
+    corrupt-data-test) pass="==== FANOTIFY FILL VALIDATION: PASS ====" ;;
     borrow-test) pass="==== CACHE BORROWING: PASS ====" ;;
     precontent-cases) pass="==== FANOTIFY PRE-CONTENT CASES: PASS ====" ;;
     many-devices-test) pass="==== MANY DEVICES: PASS ====" ;;
