@@ -312,6 +312,29 @@ snapshot record names. What happens to it depends on what is known about it:
 
 Deleting a directory by hand is safe only if no container started since the last boot uses it.
 
+## Power loss after a pull
+
+The snapshotter syncs a nydus image's bootstrap to disk before it records the snapshot. The files of
+an ordinary OCI layer are written by containerd, which by default records the layer without waiting
+for them to reach the disk, with every snapshotter. A power loss shortly after a pull can therefore
+leave empty or damaged files in an image containerd lists as complete; remove the image and its
+containers and pull it again.
+
+containerd can sync each layer before its snapshot is committed. Both options are off by default and
+make unpacking slower, as each sync flushes the whole filesystem:
+
+```toml
+# Pulls and imports through the transfer service (containerd 2.3.9 and 2.4.4 or newer).
+[plugins."io.containerd.transfer.v1.local"]
+  sync_fs = true
+
+# CRI pulls without the transfer service. containerd 2.1 and newer uses such pulls once this is set.
+[plugins."io.containerd.cri.v1.images"]
+  image_pull_with_sync_fs = true
+```
+
+Set only the first one where it is available.
+
 ## Fanotify responses
 
 Every pre-content event a fanotify daemon answers is counted, on both `/metrics` endpoints:
