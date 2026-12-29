@@ -224,6 +224,26 @@ built: use the original OCI image as the source, or drop `--oci-ref`. `--attach-
 `--with-referrer` need the OCI image as well and are refused for a source without it. RAFS v5 is
 only read; `--fs-version 5` takes the `nydus-image` of a Nydus v2 release (`--nydus-image`).
 
+### RAFS v5 is deprecated
+
+RAFS v5 is the oldest nydus image format. Images in it still run, through FUSE only, and the
+snapshotter and `nydusd` log a warning when they mount one. Eutykos 4.0.0 will refuse to run them;
+`nydusify` will still convert them. RAFS v6 images, including those built by Nydus 2.x, are not
+affected.
+
+Convert the original OCI image again if it still exists, which keeps its layers. Otherwise convert
+the nydus image itself, into one layer with a new digest:
+
+```shell
+nydusify convert \
+  --source myregistry/repo:tag-nydus-v5 \
+  --target myregistry/repo:tag-nydus
+```
+
+`nydus-image check --bootstrap <file>` logs `RAFS v5` for such an image.
+
+### What stays the same
+
 The image config, its history and the platform stay as they are, but for the diff ids and the
 history entries of the layers. With `--all-platforms`, a platform of an index is converted from its
 OCI image if there is one, else from its nydus image.
