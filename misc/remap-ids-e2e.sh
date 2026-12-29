@@ -4,7 +4,7 @@
 # fall back to chowning a `<id>-remap` copy. Runs a real containerd and runc it downloads.
 #
 #   CONTAINERD_NYDUS     the containerd-nydus binary
-#   CONTAINERD_VERSION   containerd release to test against (default 2.3.8)
+#   CONTAINERD_VERSION   containerd release to test against (default 2.3.9)
 #   RUNC_VERSION         runc release (default 1.3.3)
 #   REMAP_IDS            the snapshotter's `remap_ids` (default true; false shows what happens
 #                        when containerd declares the capability and the snapshotter ignores it)
@@ -18,7 +18,7 @@
 #   sed 's/ / +/g; s/^/+/' /sys/fs/cgroup/cgroup.controllers > /sys/fs/cgroup/cgroup.subtree_control
 set -euo pipefail
 : "${CONTAINERD_NYDUS:?}"
-CONTAINERD_VERSION=${CONTAINERD_VERSION:-2.3.8}
+CONTAINERD_VERSION=${CONTAINERD_VERSION:-2.3.9}
 RUNC_VERSION=${RUNC_VERSION:-1.3.3}
 REMAP_IDS=${REMAP_IDS:-true}
 IMAGE=${IMAGE:-docker.io/library/busybox:1.36}

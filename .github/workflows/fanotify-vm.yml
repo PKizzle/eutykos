@@ -245,7 +245,7 @@ jobs:
       id: e2e-build
       if: ${{ !cancelled() && startsWith(matrix.kernel, '7.3.') && matrix.erofs_folio == 'unaffected' }}
       env:
-        CONTAINERD_VERSION: 2.3.8
+        CONTAINERD_VERSION: 2.3.9
         NERDCTL_VERSION: 1.7.6
       run: |
         cargo build --release -p nydus-snapshotter --bin containerd-nydus
