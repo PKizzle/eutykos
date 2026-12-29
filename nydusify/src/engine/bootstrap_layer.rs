@@ -33,7 +33,7 @@ use std::io::{Read as _, Write};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use nydus_format::blob::BlobFooter;
 use registry_client::types::sha256_digest;
 use registry_client::{Descriptor, RegistryClient};
@@ -217,6 +217,10 @@ pub fn blob_meta(blob: &Path) -> Result<(String, Vec<u8>)> {
     let read = || -> Result<Vec<u8>> {
         // The footer is checked against the size of the file, which bounds the region.
         let footer = BlobFooter::from_blob_path(blob)?;
+        ensure!(
+            !footer.is_raw_device(),
+            "blobs with native EROFS data are not supported"
+        );
         let mut meta = vec![0; usize::try_from(footer.blob_metadata_size())?];
         std::fs::File::open(blob)?.read_exact_at(&mut meta, footer.blob_metadata_offset())?;
         Ok(meta)
@@ -661,5 +665,14 @@ mod tests {
             std::fs::write(&file, b"x").unwrap();
             assert!(pack_v3(&path, &metas, &[file]).is_err(), "{reserved}");
         }
+    }
+
+    #[test]
+    fn a_blob_with_native_erofs_data_is_named_as_such() {
+        let mut blob = vec![0; 4096];
+        nydus_format::blob::finish_full_blob(&mut blob, 4096, Some(&[0; 4096]), None).unwrap();
+        let (_dir, path) = write_temp(&blob);
+        let err = blob_meta(&path).unwrap_err();
+        assert!(format!("{err:#}").contains("native EROFS data"), "{err:#}");
     }
 }
