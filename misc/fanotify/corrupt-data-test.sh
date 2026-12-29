@@ -41,6 +41,9 @@ start_daemon() {
   done
   fail "EROFS not mounted"
 }
+# Offset of a byte within the marker text of file $1. The run `strings` finds may begin with a few
+# printable bytes of the data before it. BusyBox has no `grep -b`.
+marker_byte() { strings -t d "$1" | awk -v m="$MARK" 'index($0, m) { print $1 + 64; exit }'; }
 # Flip the byte at offset $2 of file $1 in place.
 flip() {
   local b
@@ -52,7 +55,7 @@ step "build image (compressor none, so the marker is visible in the blob)"
 stop_daemon
 rm -rf "$ROOT"
 mkdir -p "$ROOT"/{src,out,backend,stage,mnt}
-perl -e "print '$MARK' x 4096" > "$ROOT/src/hello.txt"
+yes "$MARK" | tr -d '\n' | head -c 131072 > "$ROOT/src/hello.txt"
 head -c 262144 /dev/urandom > "$ROOT/src/random.bin"
 SRC_HELLO=$(sha256sum "$ROOT/src/hello.txt" | awk '{print $1}')
 SRC_RAND=$(sha256sum "$ROOT/src/random.bin" | awk '{print $1}')
@@ -74,9 +77,8 @@ cat > "$ROOT/config.json" <<EOF
     "metadata_path": "$ROOT/stage/bootstrap"
   } } ] }
 EOF
-OFF=$(grep -abo "$MARK" "$ROOT/backend/$BLOB" | head -1 | cut -d: -f1)
+OFF=$(marker_byte "$ROOT/backend/$BLOB")
 [ -n "$OFF" ] || fail "marker not found in the blob"
-OFF=$((OFF + 4))
 echo "blob=$BLOB marker byte at $OFF"
 
 step "case 1: corrupted backend byte"
@@ -97,9 +99,9 @@ step "case 2: corrupted cache file, checked by the next daemon"
 cat "$ROOT/mnt/random.bin" > /dev/null
 stop_daemon
 CACHE="$ROOT/stage/$BLOB.blob.data"
-COFF=$(grep -abo "$MARK" "$CACHE" | head -1 | cut -d: -f1)
+COFF=$(marker_byte "$CACHE")
 [ -n "$COFF" ] || fail "marker not found in the cache file"
-flip "$CACHE" $((COFF + 4))
+flip "$CACHE" "$COFF"
 # As left by a daemon that did not validate: without the digest record, the next daemon cannot
 # trust its ready chunks and checks them all.
 rm "$CACHE.digests"
