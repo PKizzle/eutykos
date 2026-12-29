@@ -2828,21 +2828,25 @@ impl DaemonSupervisor {
             );
         }
         let supervisor_sock = supervisor_sock_path(&slug);
-        let daemon = create_fuse_daemon(
-            &mountpoint_str,
-            vfs,
-            Some(supervisor_sock.display().to_string()),
-            Some(daemon_id),
-            threads,
-            waker,
-            None::<&Path>,
-            false,
-            true,
-            FailoverPolicy::Resend,
-            Some(mount_cmd),
-            bti,
-        )
-        .with_context(|| format!("failed to create fuse daemon at {}", mountpoint.display()))?;
+        // Mounts the image on this thread, so what RAFS logs about it names the image.
+        let daemon = tracing::info_span!("mount", image_ref = %image_ref_str)
+            .in_scope(|| {
+                create_fuse_daemon(
+                    &mountpoint_str,
+                    vfs,
+                    Some(supervisor_sock.display().to_string()),
+                    Some(daemon_id),
+                    threads,
+                    waker,
+                    None::<&Path>,
+                    false,
+                    true,
+                    FailoverPolicy::Resend,
+                    Some(mount_cmd),
+                    bti,
+                )
+            })
+            .with_context(|| format!("failed to create fuse daemon at {}", mountpoint.display()))?;
 
         wait_for_running_off_reactor(daemon.clone(), self.startup_timeout)
             .await

@@ -160,6 +160,14 @@ impl Rafs {
             .map_err(|e| RafsError::LoadConfig(e.into()))?;
         let (sb, reader) = RafsSuper::load_from_file(metadata_path, cfg.clone(), false)
             .map_err(|e| RafsError::FillSuperBlock(e.into()))?;
+        if sb.meta.is_v5() {
+            warn!(
+                "RAFS v5 is deprecated and Eutykos 4.0.0 will only convert it, not run it; convert \
+                 the image with `nydusify convert --source <image> --target <new tag>` \
+                 (bootstrap {})",
+                metadata_path.display()
+            );
+        }
         let blob_infos = sb.superblock.get_blob_infos();
         let device = BlobDevice::new(cfg, &blob_infos, mountpoint)
             .map_err(|e| RafsError::CreateDevice(e.into()))?;

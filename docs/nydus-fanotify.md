@@ -218,7 +218,8 @@ any of these holds:
 
 - a `containerd.io/snapshot/nydus-fs-driver` label asks for another driver. The label is kept in
   the daemon record, so a restarted daemon keeps the driver `Prepare` gave it;
-- its bootstrap is RAFS v5, which EROFS cannot mount;
+- its bootstrap is RAFS v5, which EROFS cannot mount. RAFS v5 is
+  [deprecated](./nydusify-rust.md#rafs-v5-is-deprecated);
 - its EROFS block size exceeds the host page size;
 - it has data blobs but no EROFS device table;
 - its chunk layout is not kernel-consistent: a chunk whose `blkaddr * block_size` differs from its
