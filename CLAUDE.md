@@ -265,7 +265,7 @@ build in `local_accel.rs`, serving via `DaemonSupervisor::ensure_instance`. Stil
 automation: a live containerd-GC race against a slow peer fetch mid-promotion, a multi-node
 spegel sidecar-fetch soak. CI covers the fusedev, blockdev and tarfs loops via
 `misc/snapshotter-e2e.sh`, and runs the fanotify path (`misc/fanotify/run-all.sh`) inside virtme-ng
-VMs booting two pinned mainline kernels, the 6.18.y floor and the newest 7.3.y, independent of the
+VMs booting pinned mainline kernels, the 6.18.y floor, 7.3.y and the newest 7.4.y, independent of the
 runner's own kernel: `.github/workflows/fanotify-vm.yml`.
 
 Do NOT reintroduce the tag-suffix / referrer-push approach for transparent accel — it was
