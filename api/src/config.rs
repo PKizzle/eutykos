@@ -3004,6 +3004,7 @@ external_backends:
     }
 
     #[test]
+    #[cfg_attr(miri, ignore = "Miri does not support mkdtemp")]
     fn test_fanotify_get_work_dir() {
         let mut cfg = FanotifyConfig::default();
         assert!(cfg.get_work_dir().is_err());
