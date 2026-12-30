@@ -1829,13 +1829,31 @@ pub async fn serve_with_supervisor(
     // Serving a nydus meta layer takes its image from there or the call's
     // labels, never from the ref the chain's first committer stored.
     let containerd_lookup_for_prepare = containerd_lookup.clone();
-    // Learn containerd's version for logs and /readyz.
-    compio::runtime::spawn(crate::containerd_grpc::probe_version(
-        crate::containerd_grpc::ContainerdChannel::new(
-            config.snapshotter.containerd.address(),
-            &config.snapshotter.containerd.namespace,
-        ),
-    ))
+    // Learn containerd's version for logs and /readyz, then read the image records that the first
+    // `Prepare` would otherwise wait for: a node with thousands of images takes many seconds.
+    let namespace = config.snapshotter.containerd.namespace.clone();
+    let channel = crate::containerd_grpc::ContainerdChannel::new(
+        config.snapshotter.containerd.address(),
+        &namespace,
+    );
+    let lookup_to_fill = containerd_lookup_for_discovery.clone();
+    compio::runtime::spawn(async move {
+        crate::containerd_grpc::probe_version(channel).await;
+        let Some(lookup) = lookup_to_fill else {
+            return;
+        };
+        let started = std::time::Instant::now();
+        match lookup.refresh(&namespace).await {
+            Ok(()) => info!(
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "read containerd's image records"
+            ),
+            // The next lookup lists again.
+            Err(e) => {
+                debug!(error = %format_args!("{e:#}"), "cannot read containerd's image records yet")
+            }
+        }
+    })
     .detach();
     let overlay =
         OverlayEngine::new(config.clone()).with_containerd_lookup(Some(containerd_lookup));
