@@ -5,6 +5,11 @@ nydus-snapshotter ({{ .Chart.AppVersion }}) installed as DaemonSet "{{ include "
    its journal. Check a node with: systemctl status nydus-snapshotter
    helm uninstall stops and removes the unit on every node through a pre-delete hook; with
    --no-hooks the units keep running. Containers still on nydus images break when it stops.
+{{- else }}
+   deploymentMode=pod: a restart of the snapshotter pod breaks running containers on FUSE images, and
+   the fanotify driver is not available. The next major version of this chart uses hostSystemd by
+   default; set deploymentMode=pod in your values to stay with this mode. See "Deployment modes" in
+   the chart README.
 {{- end }}
 
 1. The snapshotter gRPC socket is at: {{ .Values.config.address }}

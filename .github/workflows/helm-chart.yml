@@ -36,7 +36,10 @@ jobs:
             IMAGE="ghcr.io/pkizzle/nydus:$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
             echo "::notice::appVersion image not published yet; testing with $IMAGE"
           fi
-          IMAGE="$IMAGE" misc/helm/host-systemd-test.sh
+          export IMAGE
+          misc/helm/host-systemd-test.sh
+          # systemd 239, the oldest version the installer accepts.
+          NODE_BASE=rockylinux/rockylinux:8 misc/helm/host-systemd-test.sh
 
   containerd-config:
     runs-on: ubuntu-24.04

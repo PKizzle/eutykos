@@ -109,6 +109,8 @@ spec:
             - { name: RUN_DIR, value: {{ .Values.hostPaths.run | quote }} }
           securityContext:
             privileged: true     # nsenter into PID 1's namespaces
+          # `kubectl describe pod` shows why an install failed.
+          terminationMessagePolicy: FallbackToLogsOnError
           {{- if .Values.daemonset.probes.enabled }}
           # The same healthcheck as pod mode, against the host unit's sysctl socket.
           livenessProbe:
