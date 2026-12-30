@@ -178,6 +178,14 @@ impl Request {
         disable_proxy_prefetch: bool,
         config_id: &str,
     ) -> Arc<Request> {
+        #[cfg(feature = "backend-dragonfly-proxy")]
+        if !proxy_config.dragonfly_scheduler_endpoint.is_empty() {
+            warn!(
+                "`dragonfly_scheduler_endpoint` is deprecated: Eutykos 4.0.0 has no built-in Dragonfly \
+                 client; remove the setting to use dfdaemon through the proxy `url` alone"
+            );
+        }
+
         // Register initial proxy config values for dynamic config system.
         nydus_utils::config::set_if_empty(
             config_id,

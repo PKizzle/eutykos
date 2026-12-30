@@ -200,7 +200,7 @@ options.
     // cached locally, reducing per-chunk proxy round-trips. Only effective when
     // "enable" is true. Reuses "threads_count" for concurrency and "bandwidth_rate"
     // for bandwidth control (0 = no limit). Retries are fixed at 10 per blob.
-    // When stream_prefetch is true, normal fs prefetch is skipped.
+    // When stream_prefetch is true, normal fs prefetch is skipped. Deprecated: 4.0.0 ignores it.
     "stream_prefetch": false
   }
 }
