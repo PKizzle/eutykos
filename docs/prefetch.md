@@ -57,7 +57,7 @@ A rafs configuration file (only `$.fs_prefetch` shows, other properties are omit
 #### 1.2 Dynamically Specified Files
 
 Thanks to rafs disk layout, even no prefetch hint was given when creating nydus image, we can still provide option `--prefetch-files <prefetch-files>...` to `nydusd`. Afterwards rafs will prefetch those files specified in the list when the mount is initiated. If fortunately enough, rafs tries best to merge backend read requests to reduce latency. A good practice for this is to provide directories which is more possible to get merged to raise prefetch efficiency.
-Please be aware of the fact that this method to initiate prefetch does not conflict with "prefetch hints" stored in bootstrap prefetch table. In fact, rafs will firstly try to load prefetch table and then takes the specified files list into account.
+The specified list replaces the "prefetch hints" stored in the bootstrap's prefetch table: rafs reads the table only when no list is given. The exception is a table whose only entry is the root directory: it asks for the whole image, which is then prefetched whatever the list names.
 
 #### 1.3 Prefetch policy (future work)
 

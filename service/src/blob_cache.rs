@@ -522,7 +522,7 @@ impl BlobCacheMgr {
                 let (rs, _) = RafsSuper::load_from_file(&path, config.clone(), false)?;
                 if rs.meta.is_v5() {
                     return Err(Error::InvalidArguments(
-                        "blob_cache: RAFSv5 image is not supported".to_string(),
+                        "blob_cache: legacy RAFS (RAFS v5) image is not supported".to_string(),
                     ));
                 }
                 let blob_extra_infos = rs.superblock.get_blob_extra_infos()?;

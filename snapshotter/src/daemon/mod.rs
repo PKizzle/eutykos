@@ -5767,7 +5767,9 @@ fn source_unfit(
     )
     .with_context(|| format!("failed to load bootstrap {}", bootstrap.display()))?;
     if !sb.meta.is_v6() {
-        return Ok(Some(Unfit::Final("RAFS v5 bootstrap".to_string())));
+        return Ok(Some(Unfit::Final(
+            "legacy RAFS (RAFS v5) bootstrap".to_string(),
+        )));
     }
     let block_size = 1u64 << sb.meta.blkszbits;
     if block_size > page_size {
@@ -7493,10 +7495,13 @@ mod tests {
             );
         }
         // Without one, an unfit image takes FUSE, a fit one fanotify, and an error fails.
-        let reason = || Ok(Some("RAFS v5 bootstrap".to_string()));
+        let reason = || Ok(Some("legacy RAFS (RAFS v5) bootstrap".to_string()));
         assert_eq!(
             serving_driver(FsDriverType::Fanotify, false, reason).unwrap(),
-            (FsDriverType::Fusedev, Some("RAFS v5 bootstrap".to_string()))
+            (
+                FsDriverType::Fusedev,
+                Some("legacy RAFS (RAFS v5) bootstrap".to_string())
+            )
         );
         assert_eq!(
             serving_driver(FsDriverType::Fanotify, false, || Ok(None)).unwrap(),

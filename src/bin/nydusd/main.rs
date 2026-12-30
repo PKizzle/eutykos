@@ -569,7 +569,7 @@ mod nbd {
 
     pub(super) fn append_nbd_subcmd_options(cmd: Command) -> Command {
         let subcmd = Command::new("nbd")
-            .about("Export a RAFS v6 image as a block device through NBD (Experiment)");
+            .about("Export a RAFS (RAFS v6) image as a block device through NBD (Experiment)");
         let subcmd = subcmd
             .arg(
                 Arg::new("DEVICE")
@@ -733,8 +733,9 @@ mod uffd {
     use std::str::FromStr;
 
     pub(super) fn append_uffd_subcmd_options(cmd: Command) -> Command {
-        let subcmd = Command::new("uffd")
-            .about("Export a RAFS v6 image as a block device through userfaultfd (Experiment)");
+        let subcmd = Command::new("uffd").about(
+            "Export a RAFS (RAFS v6) image as a block device through userfaultfd (Experiment)",
+        );
         let subcmd = subcmd
             .arg(
                 Arg::new("sock")

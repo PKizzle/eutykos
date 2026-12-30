@@ -321,7 +321,7 @@ impl Merger {
         ctx.fs_version = fs_version;
         ensure!(
             !ctx.inode_share_fingerprint || fs_version.is_v6(),
-            "inode share fingerprints need RAFS v6 sources"
+            "inode share fingerprints need RAFS (RAFS v6) sources"
         );
         if let Some(chunk_size) = chunk_size {
             ctx.chunk_size = chunk_size;

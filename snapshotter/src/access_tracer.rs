@@ -1100,7 +1100,7 @@ fn flush_profile(inner: &Inner, image_ref: &str, files: Vec<String>) -> Result<(
     inner
         .profile_store
         .put(&profile)
-        .context("persist auto-accel prefetch profile")?;
+        .context("persist auto-accel access profile")?;
     inner
         .metrics
         .settled_total
@@ -1119,7 +1119,7 @@ fn flush_profile(inner: &Inner, image_ref: &str, files: Vec<String>) -> Result<(
             .swap(true, std::sync::atomic::Ordering::Relaxed)
         {
             warn!(
-                "access_tracer settled a prefetch profile but auto_zran was never wired via \
+                "access_tracer settled an access profile but auto_zran was never wired via \
                  set_auto_zran; profiles will keep persisting to disk but no conversion job \
                  will ever be enqueued for this process"
             );
@@ -1130,7 +1130,7 @@ fn flush_profile(inner: &Inner, image_ref: &str, files: Vec<String>) -> Result<(
         image = image_ref,
         files = profile.prefetch_files().len(),
         enqueued,
-        "access_tracer flushed prefetch profile"
+        "access_tracer flushed access profile"
     );
     Ok(())
 }

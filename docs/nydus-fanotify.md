@@ -1,6 +1,6 @@
 # On-demand mounts with fanotify pre-content hooks
 
-Eutykos serves RAFS v6 images on demand by mounting them as in-kernel **EROFS** filesystems and
+Eutykos serves RAFS (RAFS v6) images on demand by mounting them as in-kernel **EROFS** filesystems and
 filling blob data lazily through **`fanotify` pre-content** events. This replaces the deprecated
 EROFS + `fscache` (`cachefiles`) on-demand path, which has been removed.
 
@@ -203,19 +203,21 @@ not yet expose the pre-content API).
 
 ## On-disk layout
 
-The staging directory passed to the daemon contains the bootstrap and the (initially sparse) data
-blobs. The blob files must be the same files the EROFS mount reads, i.e. the blob cache's working
-directory is the staging directory:
+The staging directory passed to the daemon contains the bootstrap and the (initially sparse) cache
+files of the data blobs: the blob cache's working directory is the staging directory. The daemon
+links each cache file to a device file `blob_<i>`, numbered by the blob's position in the image, so
+the EROFS mount reads the same file the cache fills:
 
 ```
 <blob_dir>/
-├── bootstrap          # RAFS v6 metadata (fully materialized)
-├── blob_<sha256-a>    # sparse data blob, filled on demand
-├── blob_<sha256-b>
+├── bootstrap          # RAFS metadata (fully materialized)
+├── <blob_id>.blob.data # sparse cache file of a data blob, filled on demand
+├── blob_0             # hard link to the first blob's cache file, opened by EROFS
+├── blob_1
 └── …
 ```
 
-The bootstrap is always present; only `blob_*` files are filled lazily.
+The bootstrap is always complete; only the cache files are filled lazily.
 
 ## Running the daemon
 
@@ -227,7 +229,8 @@ nydusd \
   --config /etc/nydus/nydusd-config.toml
 ```
 
-- `--fanotify <blob_dir>` — staging directory holding `bootstrap` + `blob_*`.
+- `--fanotify <blob_dir>` — staging directory holding `bootstrap`; the cache and device files are
+  created there.
 - `--fanotify-mountpoint <path>` — where the EROFS filesystem is mounted.
 - `--fanotify-threads <n>` — number of worker threads draining fanotify events.
 
@@ -243,7 +246,7 @@ any of these holds:
 
 - a `containerd.io/snapshot/nydus-fs-driver` label asks for another driver. The label is kept in
   the daemon record, so a restarted daemon keeps the driver `Prepare` gave it;
-- its bootstrap is RAFS v5, which EROFS cannot mount;
+- its bootstrap is legacy RAFS (RAFS v5), which EROFS cannot mount;
 - its EROFS block size exceeds the host page size;
 - it has data blobs but no EROFS device table;
 - its chunk layout is not kernel-consistent: a chunk whose `blkaddr * block_size` differs from its
@@ -301,8 +304,9 @@ no remount, no unanswered event (`DaemonSupervisor::heal_daemons_missing_auth`).
 with credentials is never touched, so refreshing them churns nothing. FUSE daemons have no
 equivalent: their registry credentials are part of the RAFS mount command, which the snapshotter
 does not replace under a live FUSE mount, so a FUSE daemon started without credentials keeps failing until it
-is restarted. When sharing is enabled they are mounted through a node view of their bootstrap
-and share pages like any other fanotify image (see [Page cache sharing](#page-cache-sharing)).
+is restarted. A pulled image on fanotify is mounted through a node view of its
+bootstrap when sharing is enabled, and then shares pages like any other fanotify image, or when its
+own bootstrap does not suit a kernel mount (see [Page cache sharing](#page-cache-sharing)).
 
 A process that dies between reading a permission event and answering it (`kill -9`, an abort,
 the OOM killer) leaves the event on the group, which systemd's fd store keeps alive, and its reader
@@ -396,7 +400,7 @@ host below. A page-sized block size is supported as well:
 | 64 KiB | `4096`, `16384`, `65536` | some aarch64 / ppc64le distros |
 
 A single `nydusd` / `nydus-image` binary handles all three at runtime; the size is recorded in the
-RAFS v6 superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
+RAFS superblock (`s_blkszbits`). The builder starts every chunk on a block boundary and sizes
 each device table entry to cover its whole blob, since the kernel locates data only through block
 addresses. `runtime-test.sh` and `export-block-test.sh` take `BLOCK_SIZE=` to verify a block size
 in the kernel.
@@ -624,7 +628,7 @@ while keeping the file size so later accesses re-fetch on demand.
 ## Runtime verification
 
 [`misc/fanotify/runtime-test.sh`](../misc/fanotify/runtime-test.sh) is an end-to-end test: it builds
-a RAFS v6 image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
+a RAFS image, stages it so the EROFS device file and the blob cache's `.blob.data` file share one
 inode, mounts via `nydusd --fanotify`, reads files back, and asserts the `sha256` matches the source
 (and that the sparse cache file gained allocated blocks, proving the bytes were fetched on demand).
 It needs root (for `mount(2)`), kernel ≥ 6.14, and a non-tmpfs work dir:
@@ -682,7 +686,7 @@ origin, through a **node view** of its bootstrap (`nydus-image node-view`, see
   [operations.md](operations.md#timeouts-of-the-fanotify-path). The snapshotter then trusts nothing the subprocess claims: it
   recomputes every fingerprint from the view's chunk table and compares it with the xattr each
   inode stores (`kernel_layout::check_node_view`), and discards the view on any difference. The
-  view is a RAFS v6 bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
+  view is a RAFS bootstrap at 4 KiB blocks; it replaces the image's own bootstrap as the EROFS
   mount source (padded to the page size as usual).
 - **What is computed:** for each regular file, SHA-256 over a scheme tag, the chunk digest
   algorithm, the file size and each chunk's size and digest, taken from the view's chunk table.
@@ -711,7 +715,7 @@ chunk digest (SHA-256 or BLAKE3) and SHA-256 being collision resistant.
 ### Which images share, and when
 
 Every image served through fanotify: auto-accel images built on this node or fetched from a peer,
-and nydus images pulled from a registry. RAFS v5 images take FUSE and never share. A view is built
+and nydus images pulled from a registry. Legacy RAFS images take FUSE and never share. A view is built
 only when sharing is enabled (below), or when the image's own block size exceeds the page size or
 its chunk addresses a kernel would misread at its own block size: such an image is served through
 fanotify when its 4 KiB view passes the checks (the view built for that decision is the one

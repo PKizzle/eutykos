@@ -1567,7 +1567,7 @@ impl BuildContext {
     pub fn set_blob_block_size(&mut self, size: u64) {
         assert!(
             nydus_rafs::metadata::layout::v6::block_bits_from_size(size).is_some(),
-            "unsupported RAFS v6 block size {}",
+            "unsupported RAFS block size {}",
             size
         );
         self.blob_block_size = size;

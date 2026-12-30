@@ -1,13 +1,13 @@
 # Nydus UFFD Block Device
 
-> **NOTE (2026-07):** this document predates the v3 single-binary snapshotter
+> **NOTE (2026-07):** this document predates the single-binary snapshotter
 > (`containerd-nydus`), which links nydus-service in-process and never spawns a
 > standalone `nydusd`. It remains accurate for standalone `nydusd` usage and as
 > historical design context. For the snapshotter, see [ARCHITECTURE.md](../ARCHITECTURE.md)
 > and [quickstart-containerd.md](quickstart-containerd.md).
 
 
-Export a RAFS v6 image as a block device through [userfaultfd](https://www.kernel.org/doc/html/latest/admin-guide/mm/userfaultfd.html), enabling on-demand paging via `mmap`.
+Export a RAFS (RAFS v6) image as a block device through [userfaultfd](https://www.kernel.org/doc/html/latest/admin-guide/mm/userfaultfd.html), enabling on-demand paging via `mmap`.
 
 ## Overview
 
@@ -37,7 +37,7 @@ page fault → userfaultfd ──→ resolve fault
 ## Requirements
 
 - Linux kernel with `CONFIG_USERFAULTFD=y` (5.10+ recommended)
-- RAFS v6 filesystem image (built with `nydus-image create --fs-version 6`)
+- RAFS filesystem image (built with `nydus-image create --fs-version 6`)
 - `nydusd` compiled with `--features block-uffd`
 - A VM/VMM-side fault handler that can create and register a `userfaultfd`, then send the uffd fd and VMA regions to `nydusd` over the Unix socket.
 
@@ -66,7 +66,7 @@ nydusd uffd \
 | Option | Short | Required | Description |
 |--------|-------|----------|-------------|
 | `--sock` | `-S` | Yes | Path to the UFFD service Unix socket |
-| `--bootstrap` | `-B` | Yes | Path to the RAFS v6 bootstrap file |
+| `--bootstrap` | `-B` | Yes | Path to the RAFS bootstrap file |
 | `--config` | `-C` | No | Path to a ConfigV2 JSON, TOML, or YAML file (mutually exclusive with `--localfs-dir`) |
 | `--localfs-dir` | `-D` | No | Path to localfs working directory (mutually exclusive with `--config`) |
 | `--threads` | | No | Number of worker threads (default: 4) |
@@ -80,7 +80,7 @@ Global `nydusd` flags such as `--apisock`, `--id`, `--supervisor`, `--log-level`
 | Layer | Configuration | Purpose |
 |-------|---------------|---------|
 | `nydusd` | `uffd --sock /run/nydus/uffd.sock` | Unix socket used by the VMM/runtime-side fault handler |
-| `nydusd` | `--bootstrap /path/to/bootstrap` | RAFS v6 metadata to expose as a block-addressed image |
+| `nydusd` | `--bootstrap /path/to/bootstrap` | RAFS metadata to expose as a block-addressed image |
 | `nydusd` | `--localfs-dir /path/to/blobs` | Local blob directory for simple deployments |
 | `nydusd` | `--config /path/to/config.{json,toml,yaml}` | ConfigV2 backend/cache configuration for registry, OSS, S3, HTTP proxy, or localfs backends |
 | `nydusd` | `--threads <N>` | Number of UFFD worker threads; must be at least 1 |
@@ -251,7 +251,7 @@ The config file format is the same as the [FUSE mode configuration](nydusd.md), 
 
 - **Unix Socket Listener**: Accepts client connections and dispatches to workers
 - **Workers**: Each worker handles multiple client connections, asynchronously reading uffd events and resolving page faults
-- **BlockDevice**: Reads blob data from the RAFS v6 image, mapping block ranges to blob files
+- **BlockDevice**: Reads blob data from the RAFS image, mapping block ranges to blob files
 
 ## Integration with Hypervisors
 
@@ -368,7 +368,7 @@ use nydus_service::block_uffd::{
 };
 use nydus_service::uffd_proto::{FaultPolicy, VmaRegion};
 
-// 1. Create BlockDevice from a RAFS v6 bootstrap
+// 1. Create BlockDevice from a RAFS bootstrap
 let device = Arc::new(BlockDevice::new(entry)?);
 let device_size = device.blocks_to_size(device.blocks());
 let page_size: u64 = 2 * 1024 * 1024; // 2MB: UFFD fault resolution granularity

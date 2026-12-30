@@ -473,7 +473,7 @@ impl RafsSuperConfig {
         ensure!(
             self.version != RafsVersion::V5 || self.digester == meta.get_digester(),
             MergeError::InconsistentFilesystem(format!(
-                "RAFS v5 can not support different digest algorithm due to inode digest, {} vs {}",
+                "legacy RAFS (RAFS v5) can not support different digest algorithm due to inode digest, {} vs {}",
                 self.digester,
                 meta.get_digester()
             ))
@@ -868,7 +868,7 @@ impl RafsSuper {
         }
 
         Err(RafsError::InvalidMetadata(
-            "invalid RAFS superblock: neither a v5 nor a v6 image".to_string(),
+            "invalid superblock: neither RAFS (RAFS v6) nor legacy RAFS (RAFS v5)".to_string(),
         ))
     }
 

@@ -20,18 +20,19 @@ containerd's `ctr` to inspect the container it is snapshotting.
 
 ## `nydusify convert`
 
-Two modes, selected by `--oci-ref`:
+`--oci-ref` decides where the file data is: in the original layers (original-layer data, also called
+zran), or, without the option, in new nydus blobs (repacked data):
 
 ```shell
-# oci-ref / zran mode: data blobs are the ORIGINAL gzip/zstd layers (mounted from the
-# source repo when source == target, else re-pushed) plus tiny zran index blobs.
+# original-layer data: data blobs are the ORIGINAL layers (mounted from the
+# source repo when source == target, else re-pushed) plus tiny zran indexes.
 # This is the artifact shape the snapshotter's referrer path (B4b) consumes.
 nydusify convert \
   --source myregistry/repo:tag \
   --target myregistry/repo:tag-nydus \
   --oci-ref
 
-# standard mode: nydus-image builds new RAFS data blobs (no gzip reuse).
+# repacked data: nydus-image builds new RAFS data blobs (no layer reuse).
 nydusify convert \
   --source myregistry/repo:tag \
   --target myregistry/repo:tag-nydus
@@ -48,7 +49,7 @@ are refused before anything is downloaded.
   `compressor = zstd`, so readers decode it as zstd; the original zstd layer is the data blob.
   A single-frame layer is served by a forward decoding cursor rather than random access, so
   multi-frame zstd layers (or gzip) serve random reads better.
-- **standard mode**: `targz-rafs` reads gzip and plain tar only, so a layer whose first bytes
+- **repacked data**: `targz-rafs` reads gzip and plain tar only, so a layer whose first bytes
   are a zstd frame (or skippable frame) is stream-decoded to a plain tar in the workspace first,
   built, and the decoded copy is deleted. The workspace briefly holds one uncompressed layer.
 
@@ -78,7 +79,7 @@ refused in combination with multiple sources, each for a concrete reason:
 
 | Option | Why it cannot be honoured |
 |---|---|
-| `--oci-ref` | zran indexes offsets into a layer's original gzip stream; a directory has none. |
+| `--oci-ref` | It refers to the data in an original layer; a directory has none. |
 | `--source-archive` | Reads exactly one image. |
 | `--all-platforms`, or a comma-separated `--platform` | The sources are stacked into one image, so exactly one platform is converted. |
 | `--with-referrer` | The artifact is attached to the uppermost image source, which would advertise the stacked image as a plain conversion of that one image. |
@@ -125,7 +126,7 @@ docker) get the OCI half, because ordering puts it first — never the nydus one
 Because the OCI manifest is republished unmodified, existing digest pins keep resolving and a
 scan of the OCI half is a scan of the original image. (The Go accel-service prepends an empty
 layer to the OCI half; we deliberately do not.) In `--oci-ref` mode the two halves share their
-big layers — the gzip layers ARE the nydus data blobs — so the index costs only the zran
+big layers — the original layers ARE the nydus data blobs — so the index costs only the zran
 indexes and bootstrap in extra storage.
 
 Requires exactly one image `--source`, a registry target, and a single platform (multi-arch
@@ -133,7 +134,7 @@ composition is a follow-up).
 
 **Re-converting a tag is idempotent.** Pointing `convert --attach-oci-manifest` at a tag that
 already carries a nydus manifest *replaces* that manifest rather than adding a second one, so
-switching an existing tag between standard and `--oci-ref` mode, or republishing after a
+switching an existing tag between repacked and original-layer data, or republishing after a
 rebuild, leaves exactly one nydus entry per platform. Only the entry for the platform being
 converted is touched — a multi-arch tag can hold one nydus manifest per architecture, built by
 separate single-platform runs, and those are left alone.
@@ -141,7 +142,7 @@ separate single-platform runs, and those are left alone.
 > This was a real bug. `--attach-oci-manifest` republishes the source index
 > verbatim, and when source and target are the same tag that index already contains the previous
 > run's nydus entry — so it was carried forward and the new one appended after it. Three tags
-> re-converted from standard mode to `--oci-ref` ended up advertising two nydus manifests each,
+> re-converted from repacked data to `--oci-ref` ended up advertising two nydus manifests each,
 > the stale one still pointing at full RAFS blobs nothing referenced any more. Which of the two a
 > nydus consumer picks is undefined, so this was a correctness problem and not merely wasted
 > registry storage.
@@ -275,8 +276,9 @@ Useful flags (see `--help` for the full list; `nydusify/src/cli.rs` is the sourc
 
 - `--target-suffix <suffix>` — derive `--target` from `--source` by appending a suffix, instead of
   specifying `--target` explicitly (mutually exclusive with `--target`).
-- `--fs-version {5,6}` (default `6`), `--compressor` (default `zstd`), `--fs-chunk-size` /
-  `--chunk-size` (default `0x100000`).
+- `--fs-version {5,6}` (default `6`): `6` is RAFS (RAFS v6), `5` legacy RAFS (RAFS v5), which this
+  project's `nydus-image` does not write.
+- `--compressor` (default `zstd`), `--fs-chunk-size` / `--chunk-size` (default `0x100000`).
 - `--prefetch-dir` / `--prefetch-patterns` (read patterns from stdin) / `--prefetch-pattern-file`
   — honored via `nydus-image optimize --prefetch-files`, which packs the listed files into a data
   blob of their own; not with `--oci-ref`. The three are mutually exclusive. See [Prefetch pattern files](#prefetch-pattern-files).
@@ -353,11 +355,11 @@ How the layers come back depends on what the nydus image still carries, tried in
 
 | the nydus image | result |
 |---|---|
-| `--oci-ref` (zran): this tool's carries the source image's own layers in its manifest; the Go nydusify's names each one in a `nydus-ref` annotation | those layers, **byte-identical**, with their original digests and encoding (gzip, zstd or plain tar); nothing is unpacked |
-| every layer's data blob carries its own layer bootstrap (a RAFS blob TOC: `--blob-inline-meta --features blob-toc`, what the Go nydusify and nydus-snapshotter's `pkg/converter` write for RAFS v6 tar layers) | **one OCI layer per nydus layer**, whiteouts included: a layer bootstrap still records the layer's `.wh.*` entries |
-| anything else (this tool's standard-mode output) | **one flattened layer** unpacked from the merged bootstrap, with a warning saying why |
+| original-layer data (`--oci-ref`): this tool's carries the source image's own layers in its manifest; the Go nydusify's names each one in a `nydus-ref` annotation | those layers, **byte-identical**, with their original digests and encoding (gzip, zstd or plain tar); nothing is unpacked |
+| every layer's data blob carries its own layer bootstrap (a RAFS blob TOC: `--blob-inline-meta --features blob-toc`, what the Go nydusify and nydus-snapshotter's `pkg/converter` write for RAFS tar layers) | **one OCI layer per nydus layer**, whiteouts included: a layer bootstrap still records the layer's `.wh.*` entries |
+| anything else (this tool's output with repacked data) | **one flattened layer** unpacked from the merged bootstrap, with a warning saying why |
 
-The last case flattens because there is nothing else to work from: a standard-mode image publishes
+The last case flattens because there is nothing else to work from: this tool's image with repacked data publishes
 only the merged bootstrap, whose whiteouts were applied when the layers were merged, so the
 per-layer boundaries are gone. The file tree holds the same paths, contents, modes, owners and
 links as the applied original, as far as the bootstrap recorded them; the layering is not kept.
@@ -370,9 +372,9 @@ A nydus data blob does not pass that check (its chunk data or TOC follows any ta
 cannot be mistaken for an OCI layer. Every data layer that passes it comes back, in manifest
 order: that includes a layer the blob table does not name because it holds no file data (only
 directories, symlinks, empty files or whiteouts). This tool's `--oci-ref` manifest lists the
-originals under the nydus blob media type next to the zran metadata blobs, so content is what
-tells them apart. Reuse is the only way back for a zran image, since `nydus-image unpack` cannot
-decode zran chunks. An `--oci-ref` image from the Go nydusify carries zran metadata in place of
+originals under the nydus blob media type next to the zran indexes, so content is what
+tells them apart. Reuse is the only way back for such an image, since `nydus-image unpack` cannot
+decode zran chunks. An `--oci-ref` image from the Go nydusify carries zran indexes in place of
 each layer and names the original only in a `containerd.io/snapshot/nydus-ref` annotation. Those
 originals are fetched instead, from the nydus image's own repository (where the snapshotter reads
 them too; their size comes from a blob HEAD and the download is digest-verified), and one that
