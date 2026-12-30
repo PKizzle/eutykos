@@ -16,6 +16,17 @@ Eutykos supports routing storage backend requests through Dragonfly's dfdaemon
 to enable peer-to-peer data distribution. This reduces bandwidth pressure on
 source registries and improves pull performance in large-scale deployments.
 
+> **SDK proxy mode is deprecated.** Eutykos 4.0.0 removes it together with the
+> `backend-dragonfly-proxy` build feature and the settings
+> `dragonfly_scheduler_endpoint` and `dragonfly_sdk_timeout`. Dragonfly stays
+> supported: remove the two settings and keep `url`, which selects HTTP proxy mode.
+>
+> 4.0.0 also ignores `stream_prefetch`, which requests whole blobs so that a proxy
+> caches them. Dragonfly does that itself with `proxy.prefetch: true` in the
+> configuration of dfdaemon: it then downloads the whole blob when a part of it is
+> requested. The setting is on in Dragonfly's Helm chart and off by default in
+> dfdaemon.
+
 Two proxy modes are supported:
 
 - **HTTP proxy mode** -- Requests are routed through dfdaemon's HTTP proxy
@@ -106,8 +117,8 @@ configuration JSON:
 | `check_interval` | u64 | `5` | Health check interval in seconds. |
 | `use_http` | bool | `false` | Replace HTTPS with HTTP for proxy requests. |
 | `check_pause_elapsed` | u64 | `300` | Pause health checks after this many seconds of inactivity. |
-| `dragonfly_scheduler_endpoint` | string | `""` | Dragonfly scheduler URL. Non-empty enables SDK mode. |
-| `dragonfly_sdk_timeout` | u64 | `5` | Timeout of one SDK request, in seconds. Raise it when the proxy may queue requests. |
+| `dragonfly_scheduler_endpoint` | string | `""` | Dragonfly scheduler URL. Non-empty enables SDK mode. Deprecated. |
+| `dragonfly_sdk_timeout` | u64 | `5` | Timeout of one SDK request, in seconds. Raise it when the proxy may queue requests. Deprecated. |
 
 ### Mode Selection
 

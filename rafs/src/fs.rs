@@ -282,6 +282,10 @@ impl Rafs {
                     "stream_prefetch: enabled=true, threads={}, bandwidth={}",
                     self.prefetch_threads, self.prefetch_bandwidth_limit,
                 );
+                warn!(
+                    "`stream_prefetch` is deprecated and ignored from Eutykos 4.0.0 on; set `proxy.prefetch: \
+                     true` in Dragonfly's dfdaemon to have it cache whole blobs"
+                );
                 let caches = self.device.get_blobs();
                 if !caches.is_empty() {
                     let prefetcher = BlobPrefetcher::new(
