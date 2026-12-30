@@ -310,14 +310,12 @@ pub async fn run_conversion(request: &ConvertRequest, workspace: &Path) -> Resul
             &retry,
         )
         .await?;
-        if let Some(path) = &request.output_json {
-            write_output_json(
-                path,
-                &target_ref,
-                std::slice::from_ref(&outcome),
-                started.elapsed().as_secs_f64(),
-            )?;
-        }
+        report(
+            request,
+            &target_ref,
+            std::slice::from_ref(&outcome),
+            started,
+        )?;
         info!(
             target = %target_ref,
             manifest = %outcome.manifest.digest,
@@ -370,14 +368,7 @@ pub async fn run_conversion(request: &ConvertRequest, workspace: &Path) -> Resul
     // the nydus manifests alone, so pushing it here would drop every OCI manifest that
     // the pairs exist to preserve.
     if request.attach_oci_manifest {
-        if let Some(path) = &request.output_json {
-            write_output_json(
-                path,
-                &target_ref,
-                &outcomes,
-                started.elapsed().as_secs_f64(),
-            )?;
-        }
+        report(request, &target_ref, &outcomes, started)?;
         info!(
             target = %target_ref,
             platforms = outcomes.len(),
@@ -414,14 +405,7 @@ pub async fn run_conversion(request: &ConvertRequest, workspace: &Path) -> Resul
         .await
         .with_context(|| format!("push multi-platform index to {target_ref}"))?;
 
-    if let Some(path) = &request.output_json {
-        write_output_json(
-            path,
-            &target_ref,
-            &outcomes,
-            started.elapsed().as_secs_f64(),
-        )?;
-    }
+    report(request, &target_ref, &outcomes, started)?;
     info!(
         target = %target_ref,
         index = %index_digest,
@@ -2140,6 +2124,39 @@ fn platform_string(p: &registry_client::types::Platform) -> String {
     }
 }
 
+/// Logs the image sizes and writes the `--output-json` summary.
+fn report(
+    request: &ConvertRequest,
+    target_ref: &ImageReference,
+    outcomes: &[PlatformOutcome],
+    started: std::time::Instant,
+) -> Result<()> {
+    // The size of a stack counts neither directories nor the lower images.
+    let one_image = request.source.is_some() && request.sources.len() == 1;
+    info!("{}", size_summary(one_image, outcomes));
+    if let Some(path) = &request.output_json {
+        write_output_json(path, target_ref, outcomes, started.elapsed().as_secs_f64())?;
+    }
+    Ok(())
+}
+
+/// Compressed sizes over all converted platforms, that of the source only if it is `one_image`.
+fn size_summary(one_image: bool, outcomes: &[PlatformOutcome]) -> String {
+    let mib = |size: fn(&PlatformOutcome) -> u64| {
+        let bytes: u64 = outcomes.iter().map(size).sum();
+        format!("{:.1} MiB", bytes as f64 / (1 << 20) as f64)
+    };
+    let nydus = mib(|o| o.target_size);
+    if one_image {
+        format!(
+            "image size: source {} -> nydus {nydus}",
+            mib(|o| o.source_size)
+        )
+    } else {
+        format!("image size: nydus {nydus}")
+    }
+}
+
 fn write_output_json(
     path: &Path,
     target_ref: &ImageReference,
@@ -3037,6 +3054,24 @@ mod tests {
         assert_eq!(v["platforms"][1]["platform"], "linux/arm64");
         // Legacy fields still describe the primary (first) platform.
         assert_eq!(v["data_blobs"], 2);
+    }
+
+    #[test]
+    fn the_size_summary_adds_up_the_platforms() {
+        let outcome = |source_size, target_size| PlatformOutcome {
+            index_annotations: None,
+            manifest: Descriptor::default(),
+            platform: Default::default(),
+            source_size,
+            target_size,
+            data_blob_count: 1,
+        };
+        let outcomes = [outcome(3 << 20, 1 << 20), outcome(3 << 19, 1 << 19)];
+        assert_eq!(
+            size_summary(true, &outcomes),
+            "image size: source 4.5 MiB -> nydus 1.5 MiB"
+        );
+        assert_eq!(size_summary(false, &outcomes), "image size: nydus 1.5 MiB");
     }
 
     #[test]

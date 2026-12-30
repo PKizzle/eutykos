@@ -11,10 +11,10 @@
 //! `--push-retry-count` / `--push-retry-delay` flags so one flaky response
 //! does not abort a long conversion.
 
-use std::fmt::Display;
 use std::future::Future;
 use std::time::Duration;
 
+use registry_client::RegistryError;
 use tracing::warn;
 
 /// Default delay applied when `--push-retry-delay` cannot be parsed.
@@ -53,22 +53,20 @@ impl RetryPolicy {
 
     /// Run `op` up to [`attempts`](Self::attempts) times, sleeping
     /// [`delay`](Self::delay) between failures. `what` labels the operation in
-    /// the retry warning. The last error is returned when all attempts fail.
-    ///
-    /// Generic over the error type (anything `Display`), so it wraps both
-    /// `anyhow::Result` closures and `registry-client` calls returning the
-    /// typed `RegistryError` without erasing the error the caller gets back.
-    pub async fn run<T, E, F, Fut>(&self, what: &str, mut op: F) -> Result<T, E>
+    /// the retry warning. The last error is returned when all attempts fail;
+    /// [`RegistryError::NotTls`] is returned at once.
+    pub async fn run<T, F, Fut>(&self, what: &str, mut op: F) -> Result<T, RegistryError>
     where
-        E: Display,
         F: FnMut() -> Fut,
-        Fut: Future<Output = Result<T, E>>,
+        Fut: Future<Output = Result<T, RegistryError>>,
     {
         let mut attempt = 1u32;
         loop {
             match op().await {
                 Ok(value) => return Ok(value),
-                Err(err) if attempt < self.attempts => {
+                Err(err)
+                    if attempt < self.attempts && !matches!(err, RegistryError::NotTls { .. }) =>
+                {
                     warn!(
                         operation = what,
                         attempt,
@@ -115,7 +113,6 @@ fn parse_delay(s: &str) -> Option<Duration> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use anyhow::Result;
     use std::cell::Cell;
 
     #[test]
@@ -150,12 +147,12 @@ mod tests {
             delay: Duration::from_millis(0),
         };
         let calls = Cell::new(0u32);
-        let result: Result<u32> = policy
+        let result: Result<u32, RegistryError> = policy
             .run("test", || async {
                 let n = calls.get() + 1;
                 calls.set(n);
                 if n < 3 {
-                    Err(anyhow::anyhow!("transient {n}"))
+                    Err(anyhow::anyhow!("transient {n}").into())
                 } else {
                     Ok(n)
                 }
@@ -173,13 +170,23 @@ mod tests {
             delay: Duration::from_millis(0),
         };
         let calls = Cell::new(0u32);
-        let result: Result<()> = policy
+        let result: Result<(), RegistryError> = policy
             .run("test", || async {
                 calls.set(calls.get() + 1);
-                Err(anyhow::anyhow!("always fails"))
+                Err(anyhow::anyhow!("always fails").into())
             })
             .await;
         assert!(result.is_err());
         assert_eq!(calls.get(), 2);
+
+        calls.set(0);
+        let result: Result<(), RegistryError> = policy
+            .run("test", || async {
+                calls.set(calls.get() + 1);
+                Err(RegistryError::NotTls { url: String::new() })
+            })
+            .await;
+        assert!(result.is_err());
+        assert_eq!(calls.get(), 1);
     }
 }

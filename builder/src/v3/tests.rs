@@ -619,6 +619,40 @@ fn check_finds_damaged_data() {
 }
 
 #[test]
+fn check_takes_a_device_without_a_mapped_address() {
+    let dir = TempDir::new().unwrap();
+    let layers = [b"1", b"2", b"3"].map(|data| {
+        let tar = Tar::default().file("f", data).finish();
+        build(dir.path(), &tar, compress::Algorithm::None)
+    });
+    let good = merge_all(dir.path(), &layers);
+    let devices = reader::parse(&good, 0).unwrap().devices;
+    let check_with = |addresses: [u64; 3]| {
+        let mut image = good.clone();
+        for (device, address) in devices.iter().zip(addresses) {
+            let old = device.as_bytes();
+            let at = image.windows(old.len()).position(|w| w == old).unwrap();
+            let mut slot = *device;
+            slot.set_mapped_blkaddr(address).unwrap();
+            image[at..][..old.len()].copy_from_slice(slot.as_bytes());
+        }
+        bootstrap::write_checksum(&mut image);
+        let path = dir.path().join("mapped");
+        fs::write(&path, image).unwrap();
+        check(&path, Some(dir.path()))
+    };
+    let [a, b, c] = [0, 1, 2].map(|i| devices[i].mapped_blkaddr());
+
+    check_with([0, 0, 0]).unwrap();
+    check_with([a, 0, c]).unwrap();
+    // A device without an address hides no overlap of the others.
+    for overlapping in [[a, 0, a], [b, 0, a], [0, 1, 0]] {
+        let err = check_with(overlapping).unwrap_err();
+        assert!(err.to_string().contains("overlaps"), "{err:#}");
+    }
+}
+
+#[test]
 fn a_prefetch_list_becomes_a_blob_of_copies() {
     let dir = TempDir::new().unwrap();
     let large = noise(5 << 20, 3);

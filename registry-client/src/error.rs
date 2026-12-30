@@ -65,6 +65,16 @@ pub enum RegistryError {
     #[error("registry request timed out: {0}")]
     Timeout(String),
 
+    /// The answer to a TLS handshake was not TLS. Asking again cannot help.
+    #[error(
+        "{url} did not answer with TLS; if the registry serves plain HTTP, that has to be asked \
+         for (`--plain-http`, or `plain_http = true` in the snapshotter config)"
+    )]
+    NotTls {
+        /// The requested URL.
+        url: String,
+    },
+
     /// The registry does not implement the OCI 1.1 referrers API (`404` on
     /// `/v2/<repo>/referrers/<digest>`; `405`/`400`/`501` shapes from pre-1.1
     /// registries are treated the same). Callers fall back to the

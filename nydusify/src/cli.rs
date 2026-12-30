@@ -223,8 +223,8 @@ pub struct ConvertArgs {
     /// either an image reference or a path to a local directory, and the result is one
     /// nydus image whose layers are their concatenation.
     ///
-    /// At least one image reference is required even when stacking directories on top —
-    /// the uppermost one supplies the runtime config (env, entrypoint, architecture).
+    /// The uppermost image reference supplies the runtime config (env, entrypoint,
+    /// architecture). With directories only, the config holds the platform and the layers.
     #[arg(long, env = "SOURCE", required = true, num_args = 1)]
     pub source: Vec<String>,
     #[arg(long = "source-archive", env = "SOURCE_ARCHIVE")]
@@ -443,6 +443,12 @@ pub struct MountArgs {
     pub target: String,
     #[arg(long = "target-insecure", env = "TARGET_INSECURE")]
     pub target_insecure: bool,
+    /// Speak plain HTTP to the registry. The same as `--target-plain-http`.
+    #[arg(long = "plain-http", env = "PLAIN_HTTP")]
+    pub plain_http: bool,
+    /// Speak plain HTTP to the target registry.
+    #[arg(long = "target-plain-http", env = "TARGET_PLAIN_HTTP")]
+    pub target_plain_http: bool,
     /// Extra PEM CA certificate file(s) trusted in addition to the system
     /// store, for registries signed by a private CA. Repeatable; ignored
     /// when `--target-insecure` is set.
